@@ -236,9 +236,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
         page: _page,
       );
       store.changed();
-      if (current != null && current.path != path) {
-        await deleteQuietly(current.path);
-      }
+      // A planta anterior fica até a limpeza automática (para o desfazer).
       if (!mounted) return;
       showMessage(context,
           'Planta salva no projeto. Toque em dois pontos para medir qualquer distância.');
@@ -253,8 +251,16 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
     }
   }
 
+  bool _isDirty() =>
+      _busy == null && _file != null && (!widget.recalibrate || _pts.isNotEmpty);
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => UnsavedGuard(
+      isDirty: _isDirty,
+      message: 'A planta escolhida e os pontos marcados serão descartados.',
+      child: Builder(builder: _buildPage));
+
+  Widget _buildPage(BuildContext context) {
     final ready = _file != null && _pts.length == 2 && _len != null;
     final bgWidth =
         ready ? _size!.width * _len! / (_pts[1] - _pts[0]).distance : null;

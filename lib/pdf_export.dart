@@ -40,7 +40,7 @@ Future<Uint8List> buildProjectPdf(
   required List<Room> budgetRooms,
   required String budgetLabel,
 }) async {
-  final doc = pw.Document(title: p.name, creator: 'Minha Casa 3D');
+  final doc = pw.Document(title: p.name, creator: 'Metro a Metro');
   final rooms = p.rooms;
 
   pw.Widget plan() {
@@ -210,7 +210,7 @@ Future<Uint8List> buildProjectPdf(
       footer: (ctx) => pw.Align(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
-            'Minha Casa 3D · ${fmtDate(DateTime.now())} · página ${ctx.pageNumber}/${ctx.pagesCount}',
+            'Metro a Metro · ${fmtDate(DateTime.now())} · página ${ctx.pageNumber}/${ctx.pagesCount}',
             style: pw.TextStyle(fontSize: 8, color: _muted)),
       ),
       build: (ctx) => [

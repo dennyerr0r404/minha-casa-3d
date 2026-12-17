@@ -201,7 +201,7 @@ Future<BackupData> readBackup(String path) async {
       final entry = z.find('backup.json');
       if (entry == null) {
         throw const BackupException(
-            'Este ZIP não é um backup do Minha Casa 3D.');
+            'Este ZIP não é um backup do Metro a Metro (ou do antigo Minha Casa 3D).');
       }
       final Object? m;
       try {
@@ -211,7 +211,7 @@ Future<BackupData> readBackup(String path) async {
       }
       if (m is! Map || m['format'] != kBackupFormat) {
         throw const BackupException(
-            'Este ZIP não é um backup do Minha Casa 3D.');
+            'Este ZIP não é um backup do Metro a Metro (ou do antigo Minha Casa 3D).');
       }
       final files = z.entries
           .where((e) => !e.isDirectory && e.name.startsWith('arquivos/'))
@@ -229,7 +229,7 @@ Future<BackupData> readBackup(String path) async {
     j = jsonDecode(await f.readAsString());
   } on FormatException {
     throw const BackupException(
-        'Arquivo não reconhecido. Escolha um backup do Minha Casa 3D (.zip).');
+        'Arquivo não reconhecido. Escolha um backup (.zip) do Metro a Metro ou do antigo Minha Casa 3D.');
   }
   if (j is Map && j['format'] == kBackupFormat) {
     return _fromManifest(j, path, isZip: false);
@@ -243,7 +243,7 @@ Future<BackupData> readBackup(String path) async {
     );
   }
   throw const BackupException(
-      'Arquivo não reconhecido. Escolha um backup do Minha Casa 3D (.zip).');
+      'Arquivo não reconhecido. Escolha um backup (.zip) do Metro a Metro ou do antigo Minha Casa 3D.');
 }
 
 /// Extrai os arquivos do backup para [destDir]. Devolve o mapa

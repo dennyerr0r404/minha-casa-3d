@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../plan_edit.dart';
 import '../store.dart';
 import '../ui.dart';
 import '../widgets/photo_flow.dart';
+import '../widgets/plan_painter.dart';
 import '../widgets/room_shape_preview.dart';
 import 'calc_screen.dart';
 import 'measure_photo_screen.dart';
@@ -77,14 +79,10 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Future<void> _delete(Room r) async {
     final ok = await confirm(context, 'Excluir ${r.name}?',
-        'As fotos continuam no diário da obra, mas deixam de estar ligadas a este cômodo.');
+        'O cômodo vai para a lixeira e pode ser recuperado por 30 dias. As fotos continuam no diário da obra.');
     if (!ok || !mounted) return;
-    final store = StoreScope.read(context);
-    store.current.rooms.removeWhere((x) => x.id == r.id);
-    for (final ph in store.current.photos) {
-      if (ph.roomId == r.id) ph.roomId = null;
-    }
-    store.changed();
+    final t = StoreScope.read(context).deleteRoom(r);
+    showDeleted(context, t);
     Navigator.pop(context);
   }
 
@@ -116,6 +114,21 @@ class _RoomScreenState extends State<RoomScreen> {
       appBar: AppBar(
         title: Text(r.name),
         actions: [
+          IconButton(
+            tooltip: 'Duplicar cômodo',
+            icon: const Icon(Icons.copy_outlined),
+            onPressed: () {
+              final store = StoreScope.read(context);
+              final copy = duplicateRoom(r, world: kWorldMeters);
+              store.current.rooms.add(copy);
+              store.changed();
+              showMessage(context, '${copy.name} criado ao lado.');
+              Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => RoomScreen(roomId: copy.id)));
+            },
+          ),
           IconButton(
             tooltip: 'Excluir cômodo',
             icon: const Icon(Icons.delete_outline),

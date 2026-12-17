@@ -7,8 +7,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'backup.dart';
 import 'format.dart';
+import 'history.dart';
 import 'migration.dart';
 import 'models.dart';
+import 'trash.dart';
 
 /// Apaga um arquivo sem reclamar se ele não existir.
 Future<void> deleteQuietly(String path) async {
@@ -27,8 +29,17 @@ class AppStore extends ChangeNotifier {
   String? currentId;
   bool loaded = false;
 
+  /// Itens excluídos (ficam [kTrashDays] dias).
+  final List<TrashItem> trash = [];
+
+  /// Preferências do app (por exemplo, se o guia já foi visto).
+  final Map<String, dynamic> settings = {};
+
   late Directory _dir;
   Timer? _timer;
+  Timer? _histTimer;
+  bool _histPending = false;
+  final UndoHistory _history = UndoHistory();
   Future<void> _writing = Future.value();
 
   static const _fileName = 'minha_casa_3d.json';
@@ -59,6 +70,17 @@ class AppStore extends ChangeNotifier {
           ..clear()
           ..addAll(list.map(Project.fromJson));
         currentId = data['currentId'] as String?;
+        trash
+          ..clear()
+          ..addAll(purgeExpired(
+              [
+                for (final t in (data['trash'] as List?) ?? const [])
+                  if (TrashItem.tryFromJson(t) case final TrashItem item) item,
+              ],
+              DateTime.now()));
+        if (data['settings'] is Map) {
+          settings.addAll(Map<String, dynamic>.from(data['settings'] as Map));
+        }
       } catch (_) {
         // Arquivo ilegível: guarda uma cópia para recuperação e começa do zero.
         await file.copy('${file.path}.recuperar');
@@ -73,14 +95,350 @@ class AppStore extends ChangeNotifier {
       currentId = projects.first.id;
     }
     loaded = true;
+    _resetHistory();
     notifyListeners();
+    // Tarefas de manutenção, sem travar a abertura.
+    unawaited(_dailyRestorePoint().then((_) => _cleanOrphanFiles()));
   }
 
   /// Chame depois de qualquer alteração nos dados.
   void changed() {
+    _histPending = true;
+    _histTimer?.cancel();
+    _histTimer = Timer(const Duration(milliseconds: 800), _recordHistory);
     notifyListeners();
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 400), saveNow);
+  }
+
+  // ---------- Desfazer e refazer ----------
+
+  String _currentJson() => jsonEncode(current.toJson());
+
+  void _recordHistory() {
+    _histTimer?.cancel();
+    if (!_histPending || !loaded) return;
+    _histPending = false;
+    _history.record(_currentJson());
+    notifyListeners();
+  }
+
+  void _resetHistory() {
+    _histTimer?.cancel();
+    _histPending = false;
+    if (projects.isNotEmpty) _history.reset(_currentJson());
+  }
+
+  bool get canUndo => _history.canUndo || _histPending;
+  bool get canRedo => _history.canRedo && !_histPending;
+
+  /// Desfaz a última alteração do projeto atual. Devolve false se não há.
+  bool undo() {
+    _histTimer?.cancel();
+    _histPending = false;
+    final s = _history.undo(_currentJson());
+    if (s == null) return false;
+    _applyCurrent(s);
+    return true;
+  }
+
+  /// Refaz o que foi desfeito. Devolve false se não há.
+  bool redo() {
+    _histTimer?.cancel();
+    _histPending = false;
+    final s = _history.redo(_currentJson());
+    if (s == null) return false;
+    _applyCurrent(s);
+    return true;
+  }
+
+  void _applyCurrent(String json) {
+    final p = Project.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    final i = projects.indexWhere((x) => x.id == p.id);
+    if (i < 0) return;
+    projects[i] = p;
+    _dropRestoredFromTrash();
+    notifyListeners();
+    _scheduleSave();
+  }
+
+  /// Tira da lixeira o que voltou ao projeto (pelo desfazer, por exemplo).
+  void _dropRestoredFromTrash() {
+    trash.removeWhere((t) => trashItemIsBack(projects, t));
+  }
+
+  // ---------- Exclusões (vão para a lixeira) ----------
+
+  TrashItem _toTrash(TrashKind kind, String itemId, String label,
+      Map<String, dynamic> payload,
+      {Project? project}) {
+    final p = project ?? current;
+    final t = TrashItem(
+      id: newId(),
+      kind: kind,
+      itemId: itemId,
+      label: label,
+      deletedAt: DateTime.now(),
+      projectId: p.id,
+      projectName: p.name,
+      payload: payload,
+    );
+    trash.insert(0, t);
+    return t;
+  }
+
+  TrashItem deleteRoom(Room r) {
+    final p = current;
+    final index = p.rooms.indexWhere((x) => x.id == r.id);
+    final linked = [
+      for (final ph in p.photos)
+        if (ph.roomId == r.id) ph.id
+    ];
+    final t = _toTrash(TrashKind.comodo, r.id, r.name,
+        {'item': r.toJson(), 'index': index, 'links': linked});
+    p.rooms.removeWhere((x) => x.id == r.id);
+    for (final ph in p.photos) {
+      if (ph.roomId == r.id) ph.roomId = null;
+    }
+    changed();
+    return t;
+  }
+
+  TrashItem deletePhoto(PhotoPin photo) {
+    final p = current;
+    final linked = [
+      for (final m in p.marks)
+        if (m.photoIds.contains(photo.id)) m.id
+    ];
+    final label = photo.note.trim().isEmpty
+        ? 'Foto de ${fmtDate(photo.takenAt)}'
+        : photo.note.trim();
+    final t = _toTrash(TrashKind.foto, photo.id, label,
+        {'item': photo.toJson(), 'links': linked});
+    p.photos.removeWhere((x) => x.id == photo.id);
+    for (final m in p.marks) {
+      m.photoIds.remove(photo.id);
+    }
+    // O arquivo da foto fica guardado enquanto estiver na lixeira.
+    changed();
+    return t;
+  }
+
+  TrashItem deleteExpense(Expense e) {
+    final t = _toTrash(TrashKind.gasto, e.id,
+        '${e.description} · ${fmtMoney(e.amount)}', {'item': e.toJson()});
+    current.expenses.removeWhere((x) => x.id == e.id);
+    changed();
+    return t;
+  }
+
+  TrashItem deleteShopping(ShoppingItem it) {
+    final t =
+        _toTrash(TrashKind.compra, it.id, it.name, {'item': it.toJson()});
+    current.shopping.removeWhere((x) => x.id == it.id);
+    changed();
+    return t;
+  }
+
+  TrashItem deleteMark(InfraMark m) {
+    final t = _toTrash(
+        TrashKind.marcacao, m.id, m.kind.label, {'item': m.toJson()});
+    current.marks.removeWhere((x) => x.id == m.id);
+    changed();
+    return t;
+  }
+
+  /// Manda o projeto para a lixeira. Se era o único, cria um vazio.
+  TrashItem deleteProject(Project p) {
+    final t = _toTrash(TrashKind.projeto, p.id, p.name,
+        {'project': p.toJson()},
+        project: p);
+    projects.removeWhere((x) => x.id == p.id);
+    if (projects.isEmpty) projects.add(Project.create('Minha casa'));
+    if (currentId == p.id) currentId = projects.first.id;
+    _resetHistory();
+    notifyListeners();
+    _scheduleSave();
+    return t;
+  }
+
+  /// Coloca de volta um item da lixeira. Lança [TrashException].
+  Project restoreFromTrash(TrashItem t) {
+    try {
+      final p = restoreTrashItem(projects, t);
+      trash.removeWhere((x) => x.id == t.id);
+      if (t.kind == TrashKind.projeto) {
+        currentId = p.id;
+        _resetHistory();
+        notifyListeners();
+        _scheduleSave();
+      } else if (p.id == currentId) {
+        changed();
+      } else {
+        notifyListeners();
+        _scheduleSave();
+      }
+      return p;
+    } on TrashException {
+      if (trashItemIsBack(projects, t)) {
+        trash.removeWhere((x) => x.id == t.id);
+        notifyListeners();
+        _scheduleSave();
+      }
+      rethrow;
+    }
+  }
+
+  /// Apaga de vez um item (ou todos, com null) da lixeira.
+  void purgeTrash([TrashItem? t]) {
+    if (t == null) {
+      trash.clear();
+    } else {
+      trash.removeWhere((x) => x.id == t.id);
+    }
+    notifyListeners();
+    _scheduleSave();
+  }
+
+  // ---------- Pontos de restauração diários ----------
+
+  Directory get _pointsDir => Directory('${_dir.path}/pontos');
+
+  static String _day(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Uma cópia por dia de uso de tudo como estava ao abrir o app (14 dias).
+  Future<void> _dailyRestorePoint() async {
+    try {
+      final file = File('${_dir.path}/$_fileName');
+      if (!await file.exists()) return;
+      final dir = _pointsDir;
+      await dir.create(recursive: true);
+      final today = File('${dir.path}/${_day(DateTime.now())}.json');
+      if (!await today.exists()) await file.copy(today.path);
+      final all = await _pointFiles();
+      for (final old in all.skip(14)) {
+        await deleteQuietly(old.path);
+      }
+    } catch (_) {}
+  }
+
+  Future<List<File>> _pointFiles() async {
+    final dir = _pointsDir;
+    if (!await dir.exists()) return [];
+    final files = await dir
+        .list()
+        .where((e) => e is File && e.path.endsWith('.json'))
+        .cast<File>()
+        .toList();
+    files.sort((a, b) => b.path.compareTo(a.path));
+    return files;
+  }
+
+  /// Pontos de restauração, do mais novo para o mais antigo.
+  Future<List<RestorePoint>> restorePoints() async {
+    final out = <RestorePoint>[];
+    for (final f in await _pointFiles()) {
+      try {
+        var data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        if (((data['version'] as num?)?.toInt() ?? 1) < kDataVersion) {
+          data = migrateAppData(data);
+        }
+        final name = f.uri.pathSegments.last.replaceAll('.json', '');
+        final date = DateTime.tryParse(name) ?? await f.lastModified();
+        out.add(RestorePoint(date, [
+          for (final p in (data['projects'] as List?) ?? const [])
+            if (p is Map) Map<String, dynamic>.from(p),
+        ]));
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// Traz um projeto de um ponto de restauração como projeto novo.
+  Project restoreFromPoint(RestorePoint point, Map<String, dynamic> project) {
+    final map = jsonDecode(jsonEncode(project)) as Map<String, dynamic>;
+    map['id'] = newId();
+    map['name'] =
+        '${map['name'] ?? 'Projeto'} (de ${fmtDate(point.date)})';
+    final p = Project.fromJson(map);
+    projects.add(p);
+    currentId = p.id;
+    _resetHistory();
+    notifyListeners();
+    _scheduleSave();
+    return p;
+  }
+
+  // ---------- Limpeza de arquivos ----------
+
+  /// Apaga fotos e plantas que nada mais usa (nem projetos, nem lixeira,
+  /// nem pontos de restauração). Só mexe em arquivos com mais de 10 min.
+  Future<void> _cleanOrphanFiles() async {
+    try {
+      final dir = Directory('${_dir.path}/fotos');
+      if (!await dir.exists()) return;
+      final prefix = _dir.path;
+      final used = <String>{};
+      collectPaths([for (final p in projects) p.toJson()], prefix, used);
+      collectPaths([for (final t in trash) t.payload], prefix, used);
+      for (final f in await _pointFiles()) {
+        try {
+          collectPaths(jsonDecode(await f.readAsString()), prefix, used);
+        } catch (_) {}
+      }
+      final limit = DateTime.now().subtract(const Duration(minutes: 10));
+      await for (final e in dir.list()) {
+        if (e is! File || used.contains(e.path)) continue;
+        if ((await e.lastModified()).isBefore(limit)) await deleteQuietly(e.path);
+      }
+    } catch (_) {}
+  }
+
+  // ---------- Apagar tudo ----------
+
+  /// Apaga todos os projetos, fotos, lixeira, pontos e cópias de segurança
+  /// e começa um projeto vazio. Não tem volta.
+  Future<void> wipeAll() async {
+    _timer?.cancel();
+    _histTimer?.cancel();
+    await _writing;
+    for (final name in ['fotos', 'pontos', 'seguranca']) {
+      try {
+        final d = Directory('${_dir.path}/$name');
+        if (await d.exists()) await d.delete(recursive: true);
+      } catch (_) {}
+    }
+    try {
+      await for (final e in _dir.list()) {
+        if (e is File && e.uri.pathSegments.last.startsWith('minha_casa_3d')) {
+          await deleteQuietly(e.path);
+        }
+      }
+    } catch (_) {}
+    final guide = settings['guideSeen'];
+    projects
+      ..clear()
+      ..add(Project.create('Minha casa'));
+    currentId = projects.first.id;
+    trash.clear();
+    settings.clear();
+    if (guide != null) settings['guideSeen'] = guide;
+    _resetHistory();
+    notifyListeners();
+    await saveNow();
+  }
+
+  bool get guideSeen => settings['guideSeen'] == true;
+
+  void setGuideSeen() {
+    settings['guideSeen'] = true;
+    notifyListeners();
+    _scheduleSave();
   }
 
   Future<void> saveNow() {
@@ -90,6 +448,8 @@ class AppStore extends ChangeNotifier {
       'version': kDataVersion,
       'currentId': currentId,
       'projects': projects.map((p) => p.toJson()).toList(),
+      'trash': trash.map((t) => t.toJson()).toList(),
+      'settings': settings,
     });
     _writing = _writing.then((_) async {
       final file = File('${_dir.path}/$_fileName');
@@ -117,24 +477,18 @@ class AppStore extends ChangeNotifier {
     final p = Project.create(name);
     projects.add(p);
     currentId = p.id;
-    changed();
+    _resetHistory();
+    notifyListeners();
+    _scheduleSave();
     return p;
   }
 
   void selectProject(String id) {
+    _recordHistory();
     currentId = id;
-    changed();
-  }
-
-  Future<void> deletePhoto(PhotoPin photo) async {
-    current.photos.removeWhere((p) => p.id == photo.id);
-    for (final m in current.marks) {
-      m.photoIds.remove(photo.id);
-    }
-    changed();
-    try {
-      await File(photo.path).delete();
-    } catch (_) {}
+    _resetHistory();
+    notifyListeners();
+    _scheduleSave();
   }
 
   /// Arquivo JSON do projeto atual, para backup ou para um desenvolvedor.
@@ -156,7 +510,7 @@ class AppStore extends ChangeNotifier {
   Future<BackupResult> exportBackup(Project p, Directory dir) async {
     await saveNow();
     final path =
-        '${dir.path}/MinhaCasa3D-${_safe(p.name)}-${_stamp(DateTime.now())}.zip';
+        '${dir.path}/MetroAMetro-${_safe(p.name)}-${_stamp(DateTime.now())}.zip';
     return writeBackup(p, path);
   }
 
@@ -235,19 +589,14 @@ class AppStore extends ChangeNotifier {
     if (old != null) {
       final idx = projects.indexOf(old);
       projects[idx] = restored;
-      // Arquivos do projeto antigo que o restaurado não usa (estão na cópia
-      // de segurança).
-      final keep = projectFilePaths(restored).toSet();
-      for (final path in projectFilePaths(old)) {
-        if (!keep.contains(path) && path.startsWith(_dir.path)) {
-          await deleteQuietly(path);
-        }
-      }
+      // Arquivos do projeto antigo que o restaurado não usa ficam até a
+      // limpeza automática (podem estar num ponto de restauração).
     } else {
       projects.add(restored);
     }
     currentId = restored.id;
-    changed();
+    _resetHistory();
+    notifyListeners();
     await saveNow();
     return restored;
   }
@@ -258,6 +607,13 @@ class AppStore extends ChangeNotifier {
   }
 
   static String safeFileName(String s) => _safe(s);
+}
+
+/// Cópia diária de todos os projetos.
+class RestorePoint {
+  RestorePoint(this.date, this.projects);
+  final DateTime date;
+  final List<Map<String, dynamic>> projects;
 }
 
 /// Dá acesso ao [AppStore] em qualquer tela e redesenha quando ele muda.

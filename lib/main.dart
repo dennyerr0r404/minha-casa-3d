@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'screens/export_screen.dart';
+import 'screens/guide_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/measure_screen.dart';
 import 'screens/obra_screen.dart';
@@ -21,7 +23,7 @@ class MinhaCasaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Minha Casa 3D',
+        title: 'Metro a Metro',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         // Textos do sistema (datas, copiar/colar, botões) em português.
@@ -47,6 +49,11 @@ class RootShell extends StatefulWidget {
 class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   int _tab = 0;
 
+  /// Abas visitadas, para o gesto de voltar retornar à anterior.
+  final List<int> _history = [];
+  DateTime? _lastBack;
+  bool _guideChecked = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,7 +76,50 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     }
   }
 
-  void _goTab(int i) => setState(() => _tab = i);
+  void _goTab(int i) {
+    if (i == _tab) return;
+    setState(() {
+      _history
+        ..remove(i)
+        ..add(_tab);
+      _tab = i;
+    });
+  }
+
+  /// Voltar do celular: sai do modo da tela, volta à aba anterior e só
+  /// fecha o app com dois toques seguidos na tela inicial.
+  void _onBack() {
+    if (TabBackHandlers.handle(_tab)) return;
+    if (_history.isNotEmpty) {
+      setState(() => _tab = _history.removeLast());
+      return;
+    }
+    if (_tab != 0) {
+      setState(() => _tab = 0);
+      return;
+    }
+    final now = DateTime.now();
+    final last = _lastBack;
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) {
+      StoreScope.read(context).saveNow().whenComplete(SystemNavigator.pop);
+      return;
+    }
+    _lastBack = now;
+    showMessage(context, 'Toque em voltar de novo para sair.');
+  }
+
+  void _maybeShowGuide(AppStore store) {
+    if (_guideChecked) return;
+    _guideChecked = true;
+    if (store.guideSeen) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+              fullscreenDialog: true, builder: (_) => const GuideScreen()));
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,14 +127,20 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     if (!store.loaded) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    _maybeShowGuide(store);
     final pages = [
       HomeScreen(onGoTab: _goTab),
-      const PlanScreen(),
+      const PlanScreen(embedded: true),
       MeasureScreen(onGoTab: _goTab),
       const ObraScreen(),
       const ExportScreen(),
     ];
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
       body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -113,6 +169,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
               label: 'Exportar'),
         ],
       ),
+    ),
     );
   }
 }

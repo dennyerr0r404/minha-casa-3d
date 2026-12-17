@@ -1,10 +1,14 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../plan_edit.dart';
 import '../store.dart';
 import '../ui.dart';
 import '../widgets/infra_sheet.dart';
@@ -17,10 +21,14 @@ import 'room_screen.dart';
 
 /// Planta baixa: camadas, cômodos, fotos presas e modo "mover".
 class PlanScreen extends StatefulWidget {
-  const PlanScreen({super.key, this.startDrawMode = false});
+  const PlanScreen({super.key, this.startDrawMode = false, this.embedded = false});
 
   /// Abre direto no modo de marcar o raio-X (canos, fios, gás).
   final bool startDrawMode;
+
+  /// true quando é a aba "Planta" (o gesto de voltar é tratado pela barra
+  /// de abas); false quando foi aberta por cima de outra tela.
+  final bool embedded;
 
   @override
   State<PlanScreen> createState() => _PlanScreenState();
@@ -38,6 +46,20 @@ class _PlanScreenState extends State<PlanScreen> {
   String? _dragRoomId;
   Offset _dragGrab = Offset.zero;
 
+  // Modo mover: cômodo escolhido, lados arrastados (redimensionar) e guias.
+  String? _selRoomId;
+  Edges _dragEdges = const Edges();
+  Box? _dragStartBox;
+  Offset _dragStartM = Offset.zero;
+  Guides _guides = Guides(const [], const []);
+
+  // Desenhar cômodo com o dedo.
+  bool _roomDrawMode = false;
+  Offset? _roomDrawStart;
+  Box? _roomDrawBox;
+
+  bool get _anyMode => _moveMode || _drawMode || _roomDrawMode;
+
   // Raio-X: desenho do caminho de canos e fios.
   bool _showInfra = true;
   bool _drawMode = false;
@@ -51,12 +73,31 @@ class _PlanScreenState extends State<PlanScreen> {
       _drawMode = true;
       _showInfra = true;
     }
+    if (widget.embedded) TabBackHandlers.set(1, _handleBack);
   }
 
   @override
   void dispose() {
+    if (widget.embedded) TabBackHandlers.clear(1, _handleBack);
     _tc.dispose();
     super.dispose();
+  }
+
+  /// Gesto de voltar: primeiro sai do modo em uso. Devolve true se tratou.
+  bool _handleBack() {
+    if (!_anyMode) return false;
+    setState(_exitModes);
+    return true;
+  }
+
+  void _exitModes() {
+    _moveMode = false;
+    _drawMode = false;
+    _roomDrawMode = false;
+    _draft.clear();
+    _roomDrawBox = null;
+    _roomDrawStart = null;
+    _dragRoomId = null;
   }
 
   Offset _toMeters(Offset px) => px / kPpm;
@@ -70,6 +111,11 @@ class _PlanScreenState extends State<PlanScreen> {
     final p = store.current;
     if (_drawMode) {
       setState(() => _draft.add(_snapInfra(p, _toMeters(local))));
+      return;
+    }
+    if (_roomDrawMode) return;
+    if (_moveMode) {
+      setState(() => _selRoomId = _visibleRoomAt(p, _toMeters(local))?.id);
       return;
     }
     if (_showPins) {
@@ -193,28 +239,83 @@ class _PlanScreenState extends State<PlanScreen> {
     }
   }
 
-  // ---------- Modo mover ----------
+  // ---------- Modo mover e redimensionar ----------
+
+  bool _visible(Room r) =>
+      r.layer == Layer.existente ? _showExisting : _showFuture;
+
+  Box _boxOf(Room r) => Box(r.x, r.y, r.width, r.length);
 
   void _dragStart(Offset local) {
     final p = StoreScope.read(context).current;
     final m = _toMeters(local);
-    final room = _visibleRoomAt(p, m);
-    if (room == null) return;
+    final tol = 18 / _zoom / kPpm;
+    final sel = p.roomById(_selRoomId);
+    final order = [
+      if (sel != null && _visible(sel)) sel,
+      for (final r in p.rooms.reversed)
+        if (_visible(r) && r.id != sel?.id) r,
+    ];
+    Room? hit;
+    var edges = const Edges();
+    for (final r in order) {
+      final e = edgesNear(_boxOf(r), m.dx, m.dy, tol);
+      if (e.any) {
+        hit = r;
+        edges = e;
+        break;
+      }
+      if (r.contains(m.dx, m.dy)) {
+        hit = r;
+        break;
+      }
+    }
+    if (hit == null) return;
+    final room = hit;
     setState(() {
       _dragRoomId = room.id;
+      _selRoomId = room.id;
+      _dragEdges = edges;
+      _dragStartBox = _boxOf(room);
+      _dragStartM = m;
       _dragGrab = m - Offset(room.x, room.y);
+      _guides = Guides.of([
+        for (final r in p.rooms)
+          if (r.id != room.id && _visible(r)) r
+      ]);
     });
   }
 
-  double _snap(double v) => (v / 0.05).round() * 0.05;
+  double _snap(double v) => gridSnap(v);
 
   void _dragUpdate(Offset local) {
     final p = StoreScope.read(context).current;
     final room = p.roomById(_dragRoomId);
-    if (room == null) return;
-    final m = _toMeters(local) - _dragGrab;
-    final nx = clampD(_snap(m.dx), 0, kWorldMeters - room.width);
-    final ny = clampD(_snap(m.dy), 0, kWorldMeters - room.length);
+    final start = _dragStartBox;
+    if (room == null || start == null) return;
+    final m = _toMeters(local);
+    if (_dragEdges.any) {
+      final b = resizeBox(start, _dragEdges, m.dx - _dragStartM.dx,
+          m.dy - _dragStartM.dy, _guides,
+          world: kWorldMeters);
+      if (b.x == room.x &&
+          b.y == room.y &&
+          b.w == room.width &&
+          b.l == room.length) {
+        return;
+      }
+      setState(() {
+        room
+          ..x = b.x
+          ..y = b.y
+          ..width = b.w
+          ..length = b.l;
+      });
+      return;
+    }
+    final raw = m - _dragGrab;
+    final (nx, ny) =
+        snapMove(_boxOf(room), raw.dx, raw.dy, _guides, world: kWorldMeters);
     final dx = nx - room.x, dy = ny - room.y;
     if (dx == 0 && dy == 0) return;
     setState(() {
@@ -238,7 +339,154 @@ class _PlanScreenState extends State<PlanScreen> {
 
   void _dragEnd() {
     if (_dragRoomId != null) StoreScope.read(context).changed();
-    setState(() => _dragRoomId = null);
+    setState(() {
+      _dragRoomId = null;
+      _dragEdges = const Edges();
+      _dragStartBox = null;
+    });
+  }
+
+  void _duplicateSelected() {
+    final store = StoreScope.read(context);
+    final r = store.current.roomById(_selRoomId);
+    if (r == null) return;
+    final copy = duplicateRoom(r, world: kWorldMeters);
+    store.current.rooms.add(copy);
+    store.changed();
+    setState(() => _selRoomId = copy.id);
+    showMessage(context, '${copy.name} criado ao lado. Arraste para ajustar.');
+  }
+
+  // ---------- Desenhar cômodo com o dedo ----------
+
+  void _roomDrawStartAt(Offset local) {
+    final p = StoreScope.read(context).current;
+    setState(() {
+      _roomDrawStart = _toMeters(local);
+      _roomDrawBox = null;
+      _guides = Guides.of([for (final r in p.rooms) if (_visible(r)) r]);
+    });
+  }
+
+  void _roomDrawUpdate(Offset local) {
+    final s0 = _roomDrawStart;
+    if (s0 == null) return;
+    final m = _toMeters(local);
+    setState(() => _roomDrawBox = boxFromDrag(s0.dx, s0.dy, m.dx, m.dy, _guides,
+        world: kWorldMeters));
+  }
+
+  Future<void> _roomDrawEnd() async {
+    final box = _roomDrawBox;
+    _roomDrawStart = null;
+    if (box == null || box.w < 0.5 || box.l < 0.5) {
+      setState(() => _roomDrawBox = null);
+      showMessage(context,
+          'Arraste de um canto ao outro (pelo menos 50 × 50 cm).');
+      return;
+    }
+    final store = StoreScope.read(context);
+    final room = await showDialog<Room>(
+      context: context,
+      builder: (_) => _NewRoomDialog(project: store.current, box: box),
+    );
+    if (!mounted) return;
+    setState(() => _roomDrawBox = null);
+    if (room == null) return;
+    store.current.rooms.add(room);
+    store.changed();
+    setState(() {
+      if (room.layer == Layer.futuro) _showFuture = true;
+      if (room.layer == Layer.existente) _showExisting = true;
+    });
+    showMessage(context, '${room.name} criado. Desenhe outro ou toque em ✓.');
+  }
+
+  // ---------- Compartilhar imagem ----------
+
+  Future<void> _shareImage() async {
+    final p = StoreScope.read(context).current;
+    final rooms = [for (final r in p.rooms) if (_visible(r)) r];
+    if (rooms.isEmpty) {
+      showMessage(context, 'Desenhe pelo menos um cômodo antes.');
+      return;
+    }
+    try {
+      var b = Rect.fromLTWH(rooms.first.x, rooms.first.y, rooms.first.width,
+          rooms.first.length);
+      for (final r in rooms) {
+        b = b.expandToInclude(Rect.fromLTWH(r.x, r.y, r.width, r.length));
+      }
+      b = b.inflate(0.8);
+      const header = 110.0, footer = 60.0;
+      final s = clampD(1800 / (b.width * kPpm), 0.5, 4.0);
+      final w = (b.width * kPpm * s).ceilToDouble();
+      final h = (b.height * kPpm * s).ceilToDouble() + header + footer;
+      final rec = ui.PictureRecorder();
+      final c = Canvas(rec);
+      c.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = Colors.white);
+
+      void text(String t, Offset at, double size,
+          {Color color = kInk, FontWeight weight = FontWeight.w400}) {
+        final tp = TextPainter(
+          text: TextSpan(
+              text: t,
+              style: TextStyle(
+                  color: color, fontSize: size, fontWeight: weight)),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: w - 48);
+        tp.paint(c, at);
+      }
+
+      text(p.name, const Offset(24, 20), 40, weight: FontWeight.w700);
+      text(
+          'Existente ${fmtNum(p.areaOf(Layer.existente), 1)} m²'
+          '${p.areaOf(Layer.futuro) > 0 ? ' · Futuro +${fmtNum(p.areaOf(Layer.futuro), 1)} m²' : ''}'
+          ' · ${fmtDate(DateTime.now())}',
+          const Offset(24, 70),
+          24,
+          color: kMuted);
+
+      c.save();
+      c.translate(0, header);
+      c.clipRect(Rect.fromLTWH(0, 0, w, h - header - footer));
+      c.scale(s);
+      c.translate(-b.left * kPpm, -b.top * kPpm);
+      PlanPainter(
+        rooms: p.rooms,
+        pins: const [],
+        showExisting: _showExisting,
+        showFuture: _showFuture,
+        showPins: false,
+        marks: p.marks,
+        showInfra: _showInfra,
+        drawGrid: false,
+      ).paint(c, const Size(kWorldMeters * kPpm, kWorldMeters * kPpm));
+      c.restore();
+
+      // Barra de escala de 1 m e assinatura.
+      final y = h - footer / 2;
+      final bar = Paint()
+        ..color = kInk
+        ..strokeWidth = 3;
+      c.drawLine(Offset(24, y), Offset(24 + kPpm * s, y), bar);
+      c.drawLine(Offset(24, y - 8), Offset(24, y + 8), bar);
+      c.drawLine(Offset(24 + kPpm * s, y - 8), Offset(24 + kPpm * s, y + 8), bar);
+      text('1 m', Offset(32 + kPpm * s, y - 14), 22);
+      text('Feito com o Metro a Metro', Offset(w - 330, y - 14), 22,
+          color: kMuted);
+
+      final img = await rec.endRecording().toImage(w.toInt(), h.toInt());
+      final data = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) throw StateError('imagem vazia');
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/planta-${AppStore.safeFileName(p.name)}.png');
+      await f.writeAsBytes(data.buffer.asUint8List(), flush: true);
+      await Share.shareXFiles([XFile(f.path, mimeType: 'image/png')],
+          text: 'Planta de ${p.name}');
+    } catch (e) {
+      if (mounted) showMessage(context, 'Não foi possível gerar a imagem: $e');
+    }
   }
 
   // ---------- Enquadrar ----------
@@ -368,12 +616,23 @@ class _PlanScreenState extends State<PlanScreen> {
     final canvas = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapUp: (d) => _onTap(d.localPosition),
-      onLongPressStart: _moveMode || _drawMode
-          ? null
-          : (d) => _onLongPress(d.localPosition),
-      onPanStart: _moveMode ? (d) => _dragStart(d.localPosition) : null,
-      onPanUpdate: _moveMode ? (d) => _dragUpdate(d.localPosition) : null,
-      onPanEnd: _moveMode ? (_) => _dragEnd() : null,
+      onLongPressStart:
+          _anyMode ? null : (d) => _onLongPress(d.localPosition),
+      onPanStart: _moveMode
+          ? (d) => _dragStart(d.localPosition)
+          : _roomDrawMode
+              ? (d) => _roomDrawStartAt(d.localPosition)
+              : null,
+      onPanUpdate: _moveMode
+          ? (d) => _dragUpdate(d.localPosition)
+          : _roomDrawMode
+              ? (d) => _roomDrawUpdate(d.localPosition)
+              : null,
+      onPanEnd: _moveMode
+          ? (_) => _dragEnd()
+          : _roomDrawMode
+              ? (_) => _roomDrawEnd()
+              : null,
       child: SizedBox(
         width: kWorldMeters * kPpm,
         height: kWorldMeters * kPpm,
@@ -415,49 +674,112 @@ class _PlanScreenState extends State<PlanScreen> {
                 showInfra: _showInfra || _drawMode,
                 draft: _draft,
                 draftColor: Color(_drawKind.colorValue),
-                selectedRoomId: _dragRoomId,
+                selectedRoomId: _dragRoomId ?? (_moveMode ? _selRoomId : null),
                 drawGrid: false,
               ),
             ),
           ),
+          if (_moveMode || _roomDrawMode)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _EditOverlayPainter(
+                  room: _moveMode ? p.roomById(_selRoomId) : null,
+                  draw: _roomDrawBox,
+                  zoom: _zoom,
+                ),
+              ),
+            ),
         ]),
       ),
     );
 
-    return Scaffold(
+    final sel = _moveMode ? p.roomById(_selRoomId) : null;
+    final scaffold = Scaffold(
       appBar: AppBar(
-        title: Text(_drawMode ? 'Raio-X da parede' : p.name),
+        title: Text(_drawMode
+            ? 'Raio-X da parede'
+            : _roomDrawMode
+                ? 'Desenhar cômodo'
+                : _moveMode
+                    ? 'Mover e redimensionar'
+                    : p.name),
         actions: [
-          if (!_drawMode && !_moveMode)
+          if (!_anyMode) ...undoRedoActions(context),
+          if (_anyMode)
             IconButton(
-              tooltip: 'Ver a casa em 3D',
-              icon: const Icon(Icons.view_in_ar),
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                      builder: (_) => const House3DScreen())),
+              tooltip: 'Enquadrar a planta',
+              icon: const Icon(Icons.center_focus_strong),
+              onPressed: _fit,
             ),
-          if (!_moveMode)
+          if (_drawMode)
             IconButton(
-              tooltip: _drawMode ? 'Sair do raio-X' : 'Marcar canos e fios',
-              icon: Icon(_drawMode ? Icons.close : Icons.plumbing),
-              onPressed: () => setState(() {
-                _drawMode = !_drawMode;
-                _draft.clear();
-                if (_drawMode) _showInfra = true;
-              }),
+              tooltip: 'Sair do raio-X',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(_exitModes),
             ),
-          IconButton(
-            tooltip: 'Enquadrar a planta',
-            icon: const Icon(Icons.center_focus_strong),
-            onPressed: _fit,
-          ),
-          if (!_drawMode)
+          if (_moveMode || _roomDrawMode)
             IconButton(
-              tooltip: _moveMode ? 'Concluir' : 'Mover cômodos',
-              icon: Icon(_moveMode ? Icons.check : Icons.open_with),
-              color: _moveMode ? kGreen : null,
-              onPressed: () => setState(() => _moveMode = !_moveMode),
+              tooltip: 'Concluir',
+              icon: const Icon(Icons.check),
+              color: kGreen,
+              onPressed: () => setState(_exitModes),
+            ),
+          if (!_anyMode)
+            IconButton(
+              tooltip: 'Mover e redimensionar cômodos',
+              icon: const Icon(Icons.open_with),
+              onPressed: () => setState(() => _moveMode = true),
+            ),
+          if (!_anyMode)
+            PopupMenuButton<String>(
+              tooltip: 'Mais opções',
+              onSelected: (v) {
+                switch (v) {
+                  case '3d':
+                    Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                            builder: (_) => const House3DScreen()));
+                  case 'draw':
+                    setState(() => _roomDrawMode = true);
+                  case 'infra':
+                    setState(() {
+                      _drawMode = true;
+                      _showInfra = true;
+                    });
+                  case 'fit':
+                    _fit();
+                  case 'share':
+                    _shareImage();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                    value: 'draw',
+                    child: ListTile(
+                        leading: Icon(Icons.draw_outlined),
+                        title: Text('Desenhar cômodo com o dedo'))),
+                PopupMenuItem(
+                    value: 'infra',
+                    child: ListTile(
+                        leading: Icon(Icons.plumbing),
+                        title: Text('Marcar canos e fios'))),
+                PopupMenuItem(
+                    value: '3d',
+                    child: ListTile(
+                        leading: Icon(Icons.view_in_ar),
+                        title: Text('Ver a casa em 3D'))),
+                PopupMenuItem(
+                    value: 'fit',
+                    child: ListTile(
+                        leading: Icon(Icons.center_focus_strong),
+                        title: Text('Enquadrar a planta'))),
+                PopupMenuItem(
+                    value: 'share',
+                    child: ListTile(
+                        leading: Icon(Icons.image_outlined),
+                        title: Text('Compartilhar imagem da planta'))),
+              ],
             ),
         ],
       ),
@@ -561,11 +883,49 @@ class _PlanScreenState extends State<PlanScreen> {
           Container(
             width: double.infinity,
             color: kGreenSoft,
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  sel == null
+                      ? 'Toque num cômodo para escolher. Arraste o meio para '
+                          'mover e as paredes (bolinhas) para mudar o tamanho. '
+                          'Encaixa a cada 5 cm e nas paredes vizinhas.'
+                      : '${sel.name}: ${fmtNum(sel.width, 2)} × ${fmtNum(sel.length, 2)} m'
+                          ' · ${fmtNum(sel.area, 1)} m²',
+                  style: const TextStyle(color: kGreenDark),
+                ),
+                if (sel != null)
+                  Row(children: [
+                    TextButton.icon(
+                      onPressed: _duplicateSelected,
+                      icon: const Icon(Icons.copy_outlined),
+                      label: const Text('Duplicar'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                              builder: (_) => RoomScreen(roomId: sel.id))),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Editar'),
+                    ),
+                  ]),
+              ],
+            ),
+          ),
+        if (_roomDrawMode)
+          Container(
+            width: double.infinity,
+            color: kGreenSoft,
             padding: const EdgeInsets.all(10),
-            child: const Text(
-              'Modo mover: arraste um cômodo para mudar a posição '
-              '(encaixa de 5 em 5 cm). Toque em ✓ para concluir.',
-              style: TextStyle(color: kGreenDark),
+            child: Text(
+              _roomDrawBox == null
+                  ? 'Arraste o dedo de um canto ao outro do cômodo. '
+                      'As paredes grudam nas dos cômodos vizinhos.'
+                  : '${fmtNum(_roomDrawBox!.w, 2)} × ${fmtNum(_roomDrawBox!.l, 2)} m',
+              style: const TextStyle(color: kGreenDark),
             ),
           ),
         Expanded(
@@ -575,7 +935,7 @@ class _PlanScreenState extends State<PlanScreen> {
               _fitted = true;
               WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
             }
-            if (_moveMode) {
+            if (_moveMode || _roomDrawMode) {
               return ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topLeft,
@@ -624,7 +984,7 @@ class _PlanScreenState extends State<PlanScreen> {
             ),
           ),
       ]),
-      floatingActionButton: _moveMode || _drawMode
+      floatingActionButton: _anyMode
           ? null
           : FloatingActionButton.extended(
               heroTag: 'fab-planta',
@@ -633,12 +993,89 @@ class _PlanScreenState extends State<PlanScreen> {
               label: const Text('Cômodo'),
             ),
     );
+    if (widget.embedded) return scaffold;
+    return PopScope(
+      canPop: !_anyMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack();
+      },
+      child: scaffold,
+    );
   }
 }
 
+/// Bolinhas para redimensionar o cômodo escolhido e o retângulo sendo
+/// desenhado.
+class _EditOverlayPainter extends CustomPainter {
+  _EditOverlayPainter({this.room, this.draw, required this.zoom});
+
+  final Room? room;
+  final Box? draw;
+  final double zoom;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = 1 / zoom;
+    final r = room;
+    if (r != null) {
+      final rect =
+          Rect.fromLTWH(r.x * kPpm, r.y * kPpm, r.width * kPpm, r.length * kPpm);
+      final fill = Paint()..color = Colors.white;
+      final ring = Paint()
+        ..color = kGreen
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5 * k;
+      for (final c in [
+        rect.topLeft,
+        rect.topCenter,
+        rect.topRight,
+        rect.centerLeft,
+        rect.centerRight,
+        rect.bottomLeft,
+        rect.bottomCenter,
+        rect.bottomRight,
+      ]) {
+        canvas.drawCircle(c, 7 * k, fill);
+        canvas.drawCircle(c, 7 * k, ring);
+      }
+    }
+    final d = draw;
+    if (d != null) {
+      final rect =
+          Rect.fromLTWH(d.x * kPpm, d.y * kPpm, d.w * kPpm, d.l * kPpm);
+      canvas.drawRect(rect, Paint()..color = kGreen.withValues(alpha: 0.15));
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..color = kGreen
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5 * k);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${fmtNum(d.w, 2)} × ${fmtNum(d.l, 2)} m',
+          style: TextStyle(
+              color: kGreenDark,
+              fontSize: 14 * k,
+              fontWeight: FontWeight.w700,
+              backgroundColor: Colors.white),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, rect.center - Offset(tp.width / 2, tp.height / 2));
+    }
+  }
+
+  @override
+  // O cômodo é alterado no lugar durante o arraste: sempre redesenha.
+  bool shouldRepaint(_EditOverlayPainter old) => true;
+}
+
 class _NewRoomDialog extends StatefulWidget {
-  const _NewRoomDialog({required this.project});
+  const _NewRoomDialog({required this.project, this.box});
   final Project project;
+
+  /// Retângulo desenhado com o dedo (posição e tamanho já definidos).
+  final Box? box;
 
   @override
   State<_NewRoomDialog> createState() => _NewRoomDialogState();
@@ -646,8 +1083,10 @@ class _NewRoomDialog extends StatefulWidget {
 
 class _NewRoomDialogState extends State<_NewRoomDialog> {
   final _name = TextEditingController();
-  final _width = TextEditingController(text: '3,00');
-  final _length = TextEditingController(text: '3,00');
+  late final _width =
+      TextEditingController(text: fmtNum(widget.box?.w ?? 3, 2));
+  late final _length =
+      TextEditingController(text: fmtNum(widget.box?.l ?? 3, 2));
   Layer _layer = Layer.existente;
   String _place = 'auto';
   String? _error;
@@ -669,7 +1108,10 @@ class _NewRoomDialogState extends State<_NewRoomDialog> {
     }
     final rooms = widget.project.rooms;
     double x = 1, y = 1;
-    if (_place.startsWith('right:') || _place.startsWith('below:')) {
+    if (widget.box != null) {
+      x = widget.box!.x;
+      y = widget.box!.y;
+    } else if (_place.startsWith('right:') || _place.startsWith('below:')) {
       final ref = widget.project.roomById(_place.substring(6));
       if (ref != null) {
         if (_place.startsWith('right:')) {
@@ -750,8 +1192,9 @@ class _NewRoomDialogState extends State<_NewRoomDialog> {
               selected: {_layer},
               onSelectionChanged: (s) => setState(() => _layer = s.first),
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
+            if (widget.box == null) const SizedBox(height: 12),
+            if (widget.box == null)
+              DropdownButtonFormField<String>(
               initialValue: _place,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Encaixar'),

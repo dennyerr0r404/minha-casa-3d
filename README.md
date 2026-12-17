@@ -1,9 +1,22 @@
-# Minha Casa 3D — app Android (Flutter)
+# Metro a Metro — app Android (Flutter)
 
 App para medir, fotografar e planejar a casa, da obra à ampliação.
-Versão **0.2.0**.
+Versão **0.2.1**. (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 
-## Novidades da versão 0.2.0
+## Novidades da versão 0.2.1
+
+- **Novo nome e ícone**: o app agora se chama **Metro a Metro** (ícone com telhado e trena, também no formato adaptativo do Android).
+- **Gesto de voltar** do celular: sai do modo da tela (mover, desenhar, raio-X), volta para a aba anterior e só fecha o app com dois toques seguidos. Formulários perguntam antes de descartar o que foi preenchido.
+- **Desfazer e refazer** (↶ ↷) na tela inicial e na planta, com até 40 passos.
+- **Lixeira**: cômodos, fotos, gastos, itens da lista, marcações do raio-X e projetos excluídos ficam 30 dias e podem voltar. Cada exclusão mostra o botão **Desfazer**.
+- **Pontos de restauração**: uma cópia de tudo por dia de uso (últimos 14 dias); dá para trazer um projeto daquele dia como cópia.
+- **Ajustes e dados** (engrenagem na tela inicial): lixeira, pontos de restauração, **excluir projeto**, **apagar tudo** (com opção de backup antes e confirmação digitando APAGAR), guia e versão.
+- **Planta com o dedo**: no modo mover, arraste as paredes (bolinhas) para mudar o tamanho; desenhe um cômodo novo arrastando de um canto ao outro. Tudo encaixa de 5 em 5 cm e **gruda nas paredes dos cômodos vizinhos**.
+- **Duplicar cômodo** (na planta e na tela do cômodo) e **compartilhar a planta como imagem** (PNG com nome, áreas e escala).
+- **Guia de primeiros passos** na primeira abertura.
+- Fotos e plantas trocadas só são apagadas do celular quando nada mais as usa (nem a lixeira, nem os pontos de restauração).
+
+## Versão 0.2.0
 
 - **Calculadora de materiais por cômodo**: tinta (litros, demãos, rendimento e sugestão de latas/galões), piso ou revestimento (m², perda e caixas) e impermeabilizante (kg, consumo e barra nas paredes). Desconta portas e janelas (quantidade e medidas editáveis) e envia tudo para a **lista de compras** com quantidade e unidade.
 - **Lista de compras** no orçamento: itens da calculadora e itens à mão, com preço, subtotal, total e "já comprado".
@@ -38,7 +51,7 @@ O projeto já vem com uma automação (`.github/workflows/gerar-apk.yml`) que co
 1. Crie uma conta gratuita em https://github.com e um repositório novo (pode ser privado).
 2. Envie todos os arquivos desta pasta para o repositório, **inclusive a pasta `.github`** (ela fica oculta em alguns computadores).
 3. No repositório, abra a aba **Actions**, escolha **Gerar APK** e clique em **Run workflow**.
-4. Em cerca de 10 minutos aparece o resultado. Baixe **minha-casa-3d-apk** (um .zip com o `app-release.apk`).
+4. Em cerca de 10 minutos aparece o resultado. Baixe **metro-a-metro-apk** (um .zip com o `metro-a-metro.apk`).
 5. Passe o `.apk` para o celular (WhatsApp para você mesmo, Google Drive ou cabo), toque nele e permita **instalar apps desta fonte**.
 
 Se a automação falhar, abra o passo que ficou vermelho, copie a mensagem de erro e envie para correção.

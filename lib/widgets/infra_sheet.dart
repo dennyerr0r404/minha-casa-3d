@@ -263,10 +263,10 @@ class _InfraSheetBodyState extends State<_InfraSheetBody> {
             OutlinedButton.icon(
               onPressed: () async {
                 final ok = await confirm(context, 'Excluir marcação?',
-                    'As fotos continuam no diário da obra.');
+                    'Vai para a lixeira por 30 dias. As fotos continuam no diário da obra.');
                 if (!ok || !context.mounted) return;
-                p.marks.removeWhere((x) => x.id == m.id);
-                store.changed();
+                final t = store.deleteMark(m);
+                showDeleted(context, t);
                 Navigator.pop(context);
               },
               icon: const Icon(Icons.delete_outline),

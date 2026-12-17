@@ -207,8 +207,8 @@ Future<void> editShoppingItem(BuildContext context, ShoppingItem? item) async {
   note.dispose();
 
   if (result == 'delete') {
-    store.current.shopping.removeWhere((x) => x.id == it.id);
-    store.changed();
+    final t = store.deleteShopping(it);
+    if (context.mounted) showDeleted(context, t);
     return;
   }
   if (result != 'save') return;

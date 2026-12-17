@@ -108,7 +108,7 @@ class _ExportScreenState extends State<ExportScreen> {
       }
       await Share.shareXFiles([XFile(r.file.path, mimeType: 'application/zip')],
           subject: 'Backup completo - ${store.current.name}',
-          text: 'Backup do Minha Casa 3D (${r.files} arquivos). Para '
+          text: 'Backup do Metro a Metro (${r.files} arquivos). Para '
               'restaurar: Exportar → Restaurar backup.');
     } catch (e) {
       if (mounted) showMessage(context, 'Não foi possível gerar o backup: $e');

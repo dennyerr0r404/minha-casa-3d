@@ -8,6 +8,7 @@ import '../store.dart';
 import '../ui.dart';
 import 'expenses_screen.dart';
 import 'house_3d_screen.dart';
+import 'settings_screen.dart';
 
 /// Tela inicial: resumo da casa, atalhos e troca de projeto.
 class HomeScreen extends StatelessWidget {
@@ -27,12 +28,21 @@ class HomeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Minha Casa 3D'),
+        title: const Text('Metro a Metro'),
         actions: [
+          ...undoRedoActions(context),
           IconButton(
             tooltip: 'Meus projetos',
             icon: const Icon(Icons.folder_open),
             onPressed: () => _showProjects(context),
+          ),
+          IconButton(
+            tooltip: 'Ajustes e dados',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen())),
           ),
         ],
       ),

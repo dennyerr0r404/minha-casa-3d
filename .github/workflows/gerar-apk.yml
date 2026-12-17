@@ -27,7 +27,9 @@ jobs:
         run: |
           flutter create --platforms=android --org br.com.minhacasa3d --project-name minha_casa_3d .
           # Nome do app que aparece no celular.
-          sed -i 's/android:label="minha_casa_3d"/android:label="Minha Casa 3D"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="minha_casa_3d"/android:label="Metro a Metro"/' android/app/src/main/AndroidManifest.xml
+          # Ícone do app (normal e adaptativo).
+          cp -r assets/android_icon/res/. android/app/src/main/res/
 
       # Opcional: com o segredo ANDROID_KEYSTORE_BASE64 configurado, todas as
       # versões saem com a mesma assinatura e instalam por cima da anterior
@@ -54,10 +56,12 @@ jobs:
         run: flutter test
 
       - name: Gerar o APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk build/metro-a-metro.apk
 
       - name: Disponibilizar o APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: minha-casa-3d-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: metro-a-metro-apk
+          path: build/metro-a-metro.apk

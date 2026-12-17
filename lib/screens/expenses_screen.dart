@@ -272,6 +272,12 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   bool _receiptIsNew = false;
   bool _init = false;
   bool _saving = false;
+  String? _initialSig;
+
+  String _sig() => '${_desc.text}|${_supplier.text}|$_amount|$_date|'
+      '$_phaseId|${_category.name}|$_receipt';
+
+  bool _isDirty() => _initialSig != null && _sig() != _initialSig;
 
   Expense? _find(Project p) {
     final id = widget.expenseId;
@@ -323,7 +329,6 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     setState(() => _saving = true);
     try {
       final existing = _find(p);
-      final oldReceipt = existing?.receiptPath;
       String? receipt = _receipt;
       if (_receiptIsNew && receipt != null) {
         receipt = await store.importImage(receipt, 'nota');
@@ -340,9 +345,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         ..receiptPath = receipt;
       if (existing == null) p.expenses.add(e);
       store.changed();
-      if (oldReceipt != null && oldReceipt != receipt) {
-        await deleteQuietly(oldReceipt);
-      }
+      // O comprovante antigo fica até a limpeza automática (o desfazer
+      // pode precisar dele).
       if (mounted) Navigator.pop(context);
     } catch (err) {
       if (mounted) showMessage(context, 'Não foi possível salvar: $err');
@@ -355,15 +359,16 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     final ok = await confirm(context, 'Excluir gasto?',
         '${e.description} · ${fmtMoney(e.amount)}');
     if (!ok || !mounted) return;
-    final store = StoreScope.read(context);
-    store.current.expenses.removeWhere((x) => x.id == e.id);
-    store.changed();
-    if (e.receiptPath != null) await deleteQuietly(e.receiptPath!);
-    if (mounted) Navigator.pop(context);
+    final t = StoreScope.read(context).deleteExpense(e);
+    showDeleted(context, t);
+    Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      UnsavedGuard(isDirty: _isDirty, child: Builder(builder: _buildForm));
+
+  Widget _buildForm(BuildContext context) {
     final store = StoreScope.of(context);
     final p = store.current;
     final existing = _find(p);
@@ -378,6 +383,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         _category = existing.category;
         _receipt = existing.receiptPath;
       }
+      _initialSig = _sig();
     }
     if (_phaseId != null && p.phaseById(_phaseId!) == null) _phaseId = null;
 

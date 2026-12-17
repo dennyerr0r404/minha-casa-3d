@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'format.dart';
+import 'store.dart';
+import 'trash.dart';
 
 /// Cores e componentes visuais do app (mesmo visual do protótipo).
 const kGreen = Color(0xFF0E6B5C);
@@ -158,6 +160,96 @@ void showMessage(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// Telas das abas que tratam o gesto de voltar antes da barra de abas
+/// (por exemplo, a planta sai do modo mover antes de trocar de aba).
+class TabBackHandlers {
+  static final Map<int, bool Function()> _handlers = {};
+
+  static void set(int tab, bool Function() handler) => _handlers[tab] = handler;
+
+  static void clear(int tab, bool Function() handler) {
+    if (_handlers[tab] == handler) _handlers.remove(tab);
+  }
+
+  /// Devolve true se a aba tratou o voltar.
+  static bool handle(int tab) => _handlers[tab]?.call() ?? false;
+}
+
+/// Pergunta antes de sair de um formulário com alterações não salvas
+/// (botão voltar da barra ou gesto do celular).
+class UnsavedGuard extends StatelessWidget {
+  const UnsavedGuard({
+    super.key,
+    required this.isDirty,
+    required this.child,
+    this.message = 'O que você preencheu nesta tela será perdido.',
+  });
+
+  final bool Function() isDirty;
+  final Widget child;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          final nav = Navigator.of(context);
+          if (!isDirty()) {
+            nav.pop();
+            return;
+          }
+          final leave =
+              await confirm(context, 'Sair sem salvar?', message, ok: 'Sair');
+          if (leave) nav.pop();
+        },
+        child: child,
+      );
+}
+
+/// Avisa que o item foi para a lixeira, com o botão "Desfazer".
+void showDeleted(BuildContext context, TrashItem t) {
+  final store = StoreScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('"${t.label}" foi para a lixeira.'),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(
+        label: 'Desfazer',
+        onPressed: () {
+          try {
+            store.restoreFromTrash(t);
+          } on TrashException catch (e) {
+            messenger.showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        },
+      ),
+    ));
+}
+
+/// Botões de desfazer e refazer para a barra do topo.
+List<Widget> undoRedoActions(BuildContext context) {
+  final store = StoreScope.of(context);
+  return [
+    IconButton(
+      tooltip: 'Desfazer',
+      icon: const Icon(Icons.undo),
+      onPressed: store.canUndo
+          ? () {
+              if (!store.undo()) showMessage(context, 'Nada para desfazer.');
+            }
+          : null,
+    ),
+    IconButton(
+      tooltip: 'Refazer',
+      icon: const Icon(Icons.redo),
+      onPressed: store.canRedo ? () => store.redo() : null,
+    ),
+  ];
 }
 
 Future<bool> confirm(BuildContext context, String title, String body,

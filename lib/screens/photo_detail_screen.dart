@@ -52,10 +52,11 @@ class _PhotoDetailScreenState extends State<PhotoDetailScreen> {
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
               final ok = await confirm(context, 'Excluir foto?',
-                  'A foto será apagada do app.');
+                  'A foto vai para a lixeira e pode ser recuperada por 30 dias.');
               if (!ok || !context.mounted) return;
-              await store.deletePhoto(photo);
-              if (context.mounted) Navigator.pop(context);
+              final t = store.deletePhoto(photo);
+              showDeleted(context, t);
+              Navigator.pop(context);
             },
           ),
         ],
