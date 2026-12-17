@@ -22,7 +22,8 @@ sobe a cada APK publicado.
 ### Mudanças
 - As cores do app viraram uma **paleta** trocável (`AppPalette` em `lib/ui.dart`); todas as telas, a planta e o 3D usam a paleta. A imagem da planta compartilhada continua sempre clara.
 - Versão mostrada nos Ajustes e gravada nos backups: 0.3.0.
-- Automação do GitHub: o passo que gera o APK tenta até 3 vezes quando os repositórios do Gradle recusam downloads (erro 429).
+- Automação do GitHub: o passo que gera o APK tenta até 3 vezes só quando a falha é de rede (por exemplo, erro 429 dos repositórios do Gradle); erro de código para na hora.
+- Build do APK: regras do R8 (`android/app/proguard-rules.pro`, criadas na automação) para os leitores de chinês, japonês, coreano e devanágari do ML Kit, que o app não usa. Sem elas o build de release parava com "Missing class".
 
 ### Testes
 - `test/plan_reader_test.dart`: leitura de cotas, áreas, medidas e nomes; associação nome → área/medidas; escala por cota total, em cadeia e vertical (também com imagem reduzida); posição dos cômodos.

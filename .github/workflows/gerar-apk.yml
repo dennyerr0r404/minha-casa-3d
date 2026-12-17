@@ -30,6 +30,18 @@ jobs:
           sed -i 's/android:label="minha_casa_3d"/android:label="Metro a Metro"/' android/app/src/main/AndroidManifest.xml
           # Ícone do app (normal e adaptativo).
           cp -r assets/android_icon/res/. android/app/src/main/res/
+          # Leitura da planta (ML Kit): o app usa só o alfabeto latino. O
+          # plugin cita também os leitores de chinês, japonês, coreano e
+          # devanágari, que não entram no APK; sem estas regras o R8
+          # (otimizador do Android) para o build por "Missing class".
+          cat > android/app/proguard-rules.pro <<'EOF'
+          -dontwarn com.google.mlkit.vision.text.chinese.**
+          -dontwarn com.google.mlkit.vision.text.devanagari.**
+          -dontwarn com.google.mlkit.vision.text.japanese.**
+          -dontwarn com.google.mlkit.vision.text.korean.**
+          EOF
+          sed -i 's/^[[:space:]]*//' android/app/proguard-rules.pro
+          printf '\nandroid {\n    buildTypes {\n        getByName("release") {\n            proguardFiles("proguard-rules.pro")\n        }\n    }\n}\n' >> android/app/build.gradle.kts
 
       # Opcional: com o segredo ANDROID_KEYSTORE_BASE64 configurado, todas as
       # versões saem com a mesma assinatura e instalam por cima da anterior
@@ -56,11 +68,14 @@ jobs:
         run: flutter test
 
       - name: Gerar o APK
+        shell: bash -eo pipefail {0}
         run: |
           # Tenta até 3 vezes: os repositórios do Gradle/Maven às vezes
           # recusam downloads por excesso de pedidos (erro 429).
+          # Erros de código param na hora, sem repetir.
           for i in 1 2 3; do
-            if flutter build apk --release; then break; fi
+            if flutter build apk --release 2>&1 | tee build.log; then break; fi
+            if ! grep -qiE '429|Too Many Requests|Could not (resolve|GET|HEAD)|timed out|Connection reset' build.log; then exit 1; fi
             if [ "$i" = 3 ]; then exit 1; fi
             echo "::warning::Falha no build (tentativa $i de 3). Nova tentativa em 60 s."
             sleep 60

@@ -61,7 +61,8 @@ flutter test
 1. Java 21 e Flutter estável.
 2. `flutter create --platforms=android` gera a parte Android; o nome **Metro a Metro** e o ícone (`assets/android_icon/res`) são aplicados.
 3. Assinatura fixa, se o segredo `ANDROID_KEYSTORE_BASE64` existir.
-4. `flutter pub get` → `flutter analyze` (erros param o build) → `flutter test` → `flutter build apk --release` (até 3 tentativas, porque os repositórios do Gradle às vezes recusam downloads com o erro 429).
+4. `flutter pub get` → `flutter analyze` (erros param o build) → `flutter test` → `flutter build apk --release` (até 3 tentativas só em falhas de rede, como o erro 429 dos repositórios do Gradle).
+   - Antes do build, a automação cria `android/app/proguard-rules.pro` com `-dontwarn` para os pacotes `com.google.mlkit.vision.text.{chinese,devanagari,japanese,korean}` e liga esse arquivo ao build de release. O app lê só o alfabeto latino; sem essas regras o R8 acusa "Missing class".
 5. Artefato **metro-a-metro-apk** com `metro-a-metro.apk`.
 
 ## Publicar uma versão nova (roteiro)
