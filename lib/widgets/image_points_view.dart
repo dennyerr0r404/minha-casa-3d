@@ -22,9 +22,14 @@ class ImagePointsView extends StatelessWidget {
     required this.imageSize,
     required this.segments,
     required this.onTapImage,
+    this.markerScale = 1,
   });
 
   final File file;
+
+  /// Multiplica o tamanho de pontos, linhas e textos (use 1/zoom para que
+  /// fiquem do mesmo tamanho na tela com qualquer zoom).
+  final double markerScale;
 
   /// Tamanho real da imagem, em pixels.
   final Size imageSize;
@@ -62,7 +67,7 @@ class ImagePointsView extends StatelessWidget {
           ),
           Positioned.fill(
             child: CustomPaint(
-              painter: _SegmentsPainter(segments, origin, scale),
+              painter: _SegmentsPainter(segments, origin, scale, markerScale),
             ),
           ),
         ]),
@@ -72,10 +77,13 @@ class ImagePointsView extends StatelessWidget {
 }
 
 class _SegmentsPainter extends CustomPainter {
-  _SegmentsPainter(this.segments, this.origin, this.scale);
+  _SegmentsPainter(this.segments, this.origin, this.scale, this.k);
   final List<ImageSegment> segments;
   final Offset origin;
   final double scale;
+
+  /// Fator de tamanho dos marcadores (1/zoom).
+  final double k;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -83,12 +91,12 @@ class _SegmentsPainter extends CustomPainter {
       final pts = s.points.map((p) => origin + p * scale).toList();
       final line = Paint()
         ..color = s.color
-        ..strokeWidth = 3
+        ..strokeWidth = 3 * k
         ..strokeCap = StrokeCap.round;
       if (pts.length == 2) canvas.drawLine(pts[0], pts[1], line);
       for (final p in pts) {
-        canvas.drawCircle(p, 9, Paint()..color = Colors.white);
-        canvas.drawCircle(p, 6, Paint()..color = s.color);
+        canvas.drawCircle(p, 9 * k, Paint()..color = Colors.white);
+        canvas.drawCircle(p, 6 * k, Paint()..color = s.color);
       }
       if (pts.length == 2 && s.label != null) {
         final mid = (pts[0] + pts[1]) / 2;
@@ -99,11 +107,11 @@ class _SegmentsPainter extends CustomPainter {
             style: TextStyle(
                 color: Colors.white,
                 backgroundColor: s.color,
-                fontSize: 15,
+                fontSize: 15 * k,
                 fontWeight: FontWeight.w700),
           ),
         )..layout();
-        tp.paint(canvas, mid - Offset(tp.width / 2, tp.height + 8));
+        tp.paint(canvas, mid - Offset(tp.width / 2, tp.height + 8 * k));
       }
     }
   }
@@ -134,5 +142,62 @@ class StepBanner extends StatelessWidget {
         child: Text(text,
             style: const TextStyle(
                 color: kGreenDark, fontWeight: FontWeight.w600, height: 1.35)),
+      );
+}
+
+/// [ImagePointsView] com zoom por pinça: os pontos continuam do mesmo
+/// tamanho na tela, para marcar com precisão.
+class ZoomableImagePoints extends StatefulWidget {
+  const ZoomableImagePoints({
+    super.key,
+    required this.file,
+    required this.imageSize,
+    required this.segments,
+    required this.onTapImage,
+  });
+
+  final File file;
+  final Size imageSize;
+  final List<ImageSegment> segments;
+  final ValueChanged<Offset> onTapImage;
+
+  @override
+  State<ZoomableImagePoints> createState() => _ZoomableImagePointsState();
+}
+
+class _ZoomableImagePointsState extends State<ZoomableImagePoints> {
+  final _tc = TransformationController();
+  double _zoom = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _tc.addListener(_onZoom);
+  }
+
+  void _onZoom() {
+    final z = _tc.value.getMaxScaleOnAxis();
+    if ((z - _zoom).abs() > 0.01) setState(() => _zoom = z);
+  }
+
+  @override
+  void dispose() {
+    _tc.removeListener(_onZoom);
+    _tc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => InteractiveViewer(
+        transformationController: _tc,
+        minScale: 1,
+        maxScale: 10,
+        child: ImagePointsView(
+          file: widget.file,
+          imageSize: widget.imageSize,
+          segments: widget.segments,
+          onTapImage: widget.onTapImage,
+          markerScale: 1 / _zoom,
+        ),
       );
 }

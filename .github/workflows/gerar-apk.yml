@@ -1,5 +1,3 @@
-# Gera o APK do Minha Casa 3D nos servidores do GitHub, sem instalar nada no seu computador.
-# No GitHub: aba Actions > "Gerar APK" > Run workflow. Ao terminar, baixe "minha-casa-3d-apk".
 name: Gerar APK
 
 on:
@@ -14,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Java 21: o plugin Android de algumas dependências precisa dele.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -25,10 +24,31 @@ jobs:
           cache: true
 
       - name: Gerar a parte Android do projeto
-        run: flutter create --platforms=android --org br.com.minhacasa3d --project-name minha_casa_3d .
+        run: |
+          flutter create --platforms=android --org br.com.minhacasa3d --project-name minha_casa_3d .
+          # Nome do app que aparece no celular.
+          sed -i 's/android:label="minha_casa_3d"/android:label="Minha Casa 3D"/' android/app/src/main/AndroidManifest.xml
+
+      # Opcional: com o segredo ANDROID_KEYSTORE_BASE64 configurado, todas as
+      # versões saem com a mesma assinatura e instalam por cima da anterior
+      # sem perder os dados. Sem ele, cada APK tem uma assinatura nova.
+      - name: Assinatura fixa (se configurada)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Assinatura fixa aplicada."
+          else
+            echo "::notice::Segredo ANDROID_KEYSTORE_BASE64 não configurado: este APK terá uma assinatura nova."
+          fi
 
       - name: Baixar dependências
         run: flutter pub get
+
+      - name: Conferir o código
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Rodar os testes
         run: flutter test

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ui.dart';
 import 'import_plan_screen.dart';
 import 'measure_photo_screen.dart';
+import 'plan_measure_screen.dart';
 
 enum _Status { pronto, parcial, proxima }
 
@@ -45,10 +46,18 @@ class MeasureScreen extends StatelessWidget {
           _ModeCard(
             icon: Icons.upload_file,
             title: 'Importar planta pronta',
-            subtitle:
-                'Imagem da planta do arquiteto, com a escala calibrada por uma parede.',
+            subtitle: 'Foto, imagem ou PDF da planta, com a escala calibrada '
+                'por uma medida conhecida.',
             status: _Status.pronto,
             onTap: () => push(const ImportPlanScreen()),
+          ),
+          _ModeCard(
+            icon: Icons.straighten,
+            title: 'Medir na planta importada',
+            subtitle: 'Toque em dois pontos e veja a distância em metros. '
+                'As medidas ficam salvas no projeto.',
+            status: _Status.pronto,
+            onTap: () => push(const PlanMeasureScreen()),
           ),
           _ModeCard(
             icon: Icons.panorama_photosphere,

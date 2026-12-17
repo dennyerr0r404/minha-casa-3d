@@ -7,11 +7,42 @@ import '../models.dart';
 import '../store.dart';
 import '../ui.dart';
 import '../widgets/photo_flow.dart';
+import 'expenses_screen.dart';
+import 'infra_screen.dart';
 import 'photo_detail_screen.dart';
 
-/// Diário da obra: fotos agrupadas por fase.
+/// Aba Obra: diário de fotos, gastos reais e raio-X da parede.
 class ObraScreen extends StatelessWidget {
   const ObraScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 3,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Obra'),
+            bottom: const TabBar(
+              labelColor: kGreen,
+              indicatorColor: kGreen,
+              tabs: [
+                Tab(icon: Icon(Icons.photo_library_outlined), text: 'Fotos'),
+                Tab(icon: Icon(Icons.payments_outlined), text: 'Gastos'),
+                Tab(icon: Icon(Icons.plumbing), text: 'Raio-X'),
+              ],
+            ),
+          ),
+          body: const TabBarView(children: [
+            PhotosTab(),
+            ExpensesTab(),
+            InfraTab(),
+          ]),
+        ),
+      );
+}
+
+/// Diário da obra: fotos agrupadas por fase.
+class PhotosTab extends StatelessWidget {
+  const PhotosTab({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +50,6 @@ class ObraScreen extends StatelessWidget {
     final p = store.current;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Diário da obra')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
         children: [
@@ -61,6 +91,7 @@ class ObraScreen extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab-fotos',
         onPressed: () => addPhoto(context),
         icon: const Icon(Icons.add_a_photo_outlined),
         label: const Text('Foto'),

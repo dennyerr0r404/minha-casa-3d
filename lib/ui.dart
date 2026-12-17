@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'format.dart';
+
 /// Cores e componentes visuais do app (mesmo visual do protótipo).
 const kGreen = Color(0xFF0E6B5C);
 const kGreenDark = Color(0xFF0A4F44);
@@ -175,4 +177,140 @@ Future<bool> confirm(BuildContext context, String title, String body,
     ),
   );
   return r ?? false;
+}
+
+/// Campo numérico que aceita vírgula, valida a faixa e só avisa quando o
+/// valor é válido. Guarda o próprio texto enquanto o usuário digita.
+class NumberField extends StatefulWidget {
+  const NumberField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.suffix,
+    this.prefix,
+    this.min = 0,
+    this.max = 1e9,
+    this.decimals = 2,
+    this.integer = false,
+    this.helper,
+    this.enabled = true,
+    this.allowEmpty = false,
+  });
+
+  final String label;
+  final double? value;
+  final ValueChanged<double?> onChanged;
+  final String? suffix;
+  final String? prefix;
+  final double min;
+  final double max;
+  final int decimals;
+  final bool integer;
+  final String? helper;
+  final bool enabled;
+
+  /// Se true, campo vazio é aceito e devolve null.
+  final bool allowEmpty;
+
+  @override
+  State<NumberField> createState() => _NumberFieldState();
+}
+
+class _NumberFieldState extends State<NumberField> {
+  late final TextEditingController _c =
+      TextEditingController(text: _fmt(widget.value));
+  String? _error;
+
+  String _fmt(double? v) {
+    if (v == null) return '';
+    return widget.integer ? v.round().toString() : fmtNum(v, widget.decimals);
+  }
+
+  @override
+  void didUpdateWidget(covariant NumberField old) {
+    super.didUpdateWidget(old);
+    // Valor trocado por fora (ex.: botão "centralizar"): mostra o novo.
+    final typed = parseNum(_c.text);
+    final v = widget.value;
+    if (v != null && (typed == null || (typed - v).abs() > 1e-9) &&
+        old.value != v) {
+      _c.text = _fmt(v);
+      _error = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String t) {
+    final v = parseNum(t);
+    if (v == null) {
+      if (widget.allowEmpty && t.trim().isEmpty) {
+        setState(() => _error = null);
+        widget.onChanged(null);
+      } else {
+        setState(() => _error = 'Digite um número');
+      }
+      return;
+    }
+    if (v < widget.min || v > widget.max) {
+      setState(() => _error =
+          'Entre ${_fmt(widget.min)} e ${_fmt(widget.max)}');
+      return;
+    }
+    if (widget.integer && v != v.roundToDouble()) {
+      setState(() => _error = 'Use um número inteiro');
+      return;
+    }
+    setState(() => _error = null);
+    widget.onChanged(v);
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: _c,
+        enabled: widget.enabled,
+        keyboardType: widget.integer
+            ? TextInputType.number
+            : const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          suffixText: widget.suffix,
+          prefixText: widget.prefix,
+          helperText: widget.helper,
+          helperMaxLines: 2,
+          errorText: _error,
+        ),
+        onChanged: _onChanged,
+      );
+}
+
+/// Barra de progresso com cor que muda ao passar do previsto.
+class BudgetBar extends StatelessWidget {
+  const BudgetBar({super.key, required this.spent, required this.budget});
+  final double spent;
+  final double budget;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = budget <= 0 ? 0.0 : spent / budget;
+    final color = ratio > 1
+        ? const Color(0xFFC62828)
+        : ratio > 0.9
+            ? kOrange
+            : kGreen;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(99),
+      child: LinearProgressIndicator(
+        value: budget <= 0 ? 0 : clampD(ratio, 0, 1),
+        minHeight: 8,
+        color: color,
+        backgroundColor: kLine,
+      ),
+    );
+  }
 }

@@ -7,14 +7,20 @@ import '../format.dart';
 import '../models.dart';
 import '../store.dart';
 import '../ui.dart';
+import '../widgets/infra_sheet.dart';
 import '../widgets/photo_flow.dart';
 import '../widgets/plan_painter.dart';
+import 'house_3d_screen.dart';
+import 'plan_measure_screen.dart';
 import 'photo_detail_screen.dart';
 import 'room_screen.dart';
 
 /// Planta baixa: camadas, cômodos, fotos presas e modo "mover".
 class PlanScreen extends StatefulWidget {
-  const PlanScreen({super.key});
+  const PlanScreen({super.key, this.startDrawMode = false});
+
+  /// Abre direto no modo de marcar o raio-X (canos, fios, gás).
+  final bool startDrawMode;
 
   @override
   State<PlanScreen> createState() => _PlanScreenState();
@@ -32,6 +38,21 @@ class _PlanScreenState extends State<PlanScreen> {
   String? _dragRoomId;
   Offset _dragGrab = Offset.zero;
 
+  // Raio-X: desenho do caminho de canos e fios.
+  bool _showInfra = true;
+  bool _drawMode = false;
+  InfraKind _drawKind = InfraKind.aguaFria;
+  final List<Pt> _draft = [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startDrawMode) {
+      _drawMode = true;
+      _showInfra = true;
+    }
+  }
+
   @override
   void dispose() {
     _tc.dispose();
@@ -42,9 +63,15 @@ class _PlanScreenState extends State<PlanScreen> {
 
   // ---------- Toques na planta ----------
 
+  double get _zoom => _tc.value.getMaxScaleOnAxis();
+
   void _onTap(Offset local) {
     final store = StoreScope.read(context);
     final p = store.current;
+    if (_drawMode) {
+      setState(() => _draft.add(_snapInfra(p, _toMeters(local))));
+      return;
+    }
     if (_showPins) {
       for (final pin in p.photos.reversed) {
         if (!pin.pinned) continue;
@@ -59,6 +86,22 @@ class _PlanScreenState extends State<PlanScreen> {
       }
     }
     final m = _toMeters(local);
+    if (_showInfra && p.marks.isNotEmpty) {
+      final tol = 18 / _zoom / kPpm;
+      InfraMark? best;
+      var bestD = double.infinity;
+      for (final mk in p.marks) {
+        final d = mk.distanceTo(m.dx, m.dy);
+        if (d < bestD) {
+          bestD = d;
+          best = mk;
+        }
+      }
+      if (best != null && bestD <= tol) {
+        showInfraSheet(context, best.id);
+        return;
+      }
+    }
     final room = _visibleRoomAt(p, m);
     if (room != null) {
       Navigator.push(
@@ -66,6 +109,71 @@ class _PlanScreenState extends State<PlanScreen> {
           MaterialPageRoute<void>(
               builder: (_) => RoomScreen(roomId: room.id)));
     }
+  }
+
+  // ---------- Raio-X ----------
+
+  /// Encaixa o ponto: grade de 5 cm, alinha com o ponto anterior e
+  /// "gruda" na parede mais próxima (até 25 cm).
+  Pt _snapInfra(Project p, Offset m) {
+    var x = _snap(m.dx), y = _snap(m.dy);
+    if (_draft.isNotEmpty) {
+      final prev = _draft.last;
+      if ((x - prev.x).abs() < 0.2) x = prev.x;
+      if ((y - prev.y).abs() < 0.2) y = prev.y;
+    }
+    Pt? best;
+    var bestD = 0.25;
+    for (final r in p.rooms) {
+      final visible = r.layer == Layer.existente ? _showExisting : _showFuture;
+      if (!visible) continue;
+      for (final w in r.walls) {
+        final c = w.closest(x, y);
+        final d = c.distanceTo(Pt(x, y));
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+    }
+    return best ?? Pt(x, y);
+  }
+
+  Future<void> _finishDraw() async {
+    final store = StoreScope.read(context);
+    final p = store.current;
+    if (_draft.length < 2) {
+      showMessage(context, 'Toque em pelo menos dois pontos do caminho.');
+      return;
+    }
+    final details = await askInfraDetails(context, _drawKind);
+    if (details == null || !mounted) return;
+    final first = _draft.first;
+    final mark = InfraMark(
+      id: newId(),
+      kind: details.kind,
+      points: List.of(_draft),
+      height: details.height,
+      note: details.note,
+      roomId: p.roomAt(first.x, first.y)?.id ??
+          p.roomAt(_draft.last.x, _draft.last.y)?.id,
+    );
+    p.marks.add(mark);
+    store.changed();
+    setState(() {
+      _draft.clear();
+      _drawMode = false;
+      _showInfra = true;
+    });
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${details.kind.label} marcada '
+            '(${fmtNum(mark.lengthM, 1)} m). Tire uma foto antes de rebocar!'),
+        action: SnackBarAction(
+            label: 'Foto', onPressed: () => addInfraPhoto(context, mark.id)),
+      ));
   }
 
   Room? _visibleRoomAt(Project p, Offset m) {
@@ -112,11 +220,17 @@ class _PlanScreenState extends State<PlanScreen> {
     setState(() {
       room.x = nx;
       room.y = ny;
-      // Fotos do cômodo acompanham o cômodo.
+      // Fotos e raio-X do cômodo acompanham o cômodo.
       for (final ph in p.photos) {
         if (ph.roomId == room.id && ph.pinned) {
           ph.x = ph.x! + dx;
           ph.y = ph.y! + dy;
+        }
+      }
+      for (final mk in p.marks) {
+        if (mk.roomId != room.id) continue;
+        for (var i = 0; i < mk.points.length; i++) {
+          mk.points[i] = Pt(mk.points[i].x + dx, mk.points[i].y + dy);
         }
       }
     });
@@ -196,6 +310,8 @@ class _PlanScreenState extends State<PlanScreen> {
                       style: TextStyle(
                           fontSize: 16, fontWeight: FontWeight.w700)),
                   Text(
+                      '${bg.sourceType == 'pdf' ? 'PDF${bg.page != null ? ', página ${bg.page}' : ''}' : 'Imagem'}'
+                      '${bg.sourceName.isNotEmpty ? ' · ${bg.sourceName}' : ''}\n'
                       'Escala: 1 pixel = ${fmtNum(bg.metersPerPixel * 100, 2)} cm · '
                       '${fmtNum(bg.widthM, 1)} × ${fmtNum(bg.heightM, 1)} m'),
                   const SizedBox(height: 12),
@@ -209,6 +325,18 @@ class _PlanScreenState extends State<PlanScreen> {
                       store.changed();
                     },
                   ),
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.straighten),
+                    label: const Text('Medir na planta importada'),
+                    onPressed: () {
+                      Navigator.pop(sheet);
+                      Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                              builder: (_) => const PlanMeasureScreen()));
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.delete_outline),
                     label: const Text('Remover planta importada'),
@@ -240,8 +368,9 @@ class _PlanScreenState extends State<PlanScreen> {
     final canvas = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapUp: (d) => _onTap(d.localPosition),
-      onLongPressStart:
-          _moveMode ? null : (d) => _onLongPress(d.localPosition),
+      onLongPressStart: _moveMode || _drawMode
+          ? null
+          : (d) => _onLongPress(d.localPosition),
       onPanStart: _moveMode ? (d) => _dragStart(d.localPosition) : null,
       onPanUpdate: _moveMode ? (d) => _dragUpdate(d.localPosition) : null,
       onPanEnd: _moveMode ? (_) => _dragEnd() : null,
@@ -281,7 +410,11 @@ class _PlanScreenState extends State<PlanScreen> {
                 pins: p.photos,
                 showExisting: _showExisting,
                 showFuture: _showFuture,
-                showPins: _showPins,
+                showPins: _showPins && !_drawMode,
+                marks: p.marks,
+                showInfra: _showInfra || _drawMode,
+                draft: _draft,
+                draftColor: Color(_drawKind.colorValue),
                 selectedRoomId: _dragRoomId,
                 drawGrid: false,
               ),
@@ -293,19 +426,39 @@ class _PlanScreenState extends State<PlanScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(p.name),
+        title: Text(_drawMode ? 'Raio-X da parede' : p.name),
         actions: [
+          if (!_drawMode && !_moveMode)
+            IconButton(
+              tooltip: 'Ver a casa em 3D',
+              icon: const Icon(Icons.view_in_ar),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => const House3DScreen())),
+            ),
+          if (!_moveMode)
+            IconButton(
+              tooltip: _drawMode ? 'Sair do raio-X' : 'Marcar canos e fios',
+              icon: Icon(_drawMode ? Icons.close : Icons.plumbing),
+              onPressed: () => setState(() {
+                _drawMode = !_drawMode;
+                _draft.clear();
+                if (_drawMode) _showInfra = true;
+              }),
+            ),
           IconButton(
             tooltip: 'Enquadrar a planta',
             icon: const Icon(Icons.center_focus_strong),
             onPressed: _fit,
           ),
-          IconButton(
-            tooltip: _moveMode ? 'Concluir' : 'Mover cômodos',
-            icon: Icon(_moveMode ? Icons.check : Icons.open_with),
-            color: _moveMode ? kGreen : null,
-            onPressed: () => setState(() => _moveMode = !_moveMode),
-          ),
+          if (!_drawMode)
+            IconButton(
+              tooltip: _moveMode ? 'Concluir' : 'Mover cômodos',
+              icon: Icon(_moveMode ? Icons.check : Icons.open_with),
+              color: _moveMode ? kGreen : null,
+              onPressed: () => setState(() => _moveMode = !_moveMode),
+            ),
         ],
       ),
       body: Column(children: [
@@ -330,6 +483,12 @@ class _PlanScreenState extends State<PlanScreen> {
               selected: _showPins,
               onSelected: (v) => setState(() => _showPins = v),
             ),
+            if (p.marks.isNotEmpty)
+              FilterChip(
+                label: const Text('Raio-X'),
+                selected: _showInfra,
+                onSelected: (v) => setState(() => _showInfra = v),
+              ),
             if (bg != null)
               FilterChip(
                 label: const Text('Planta importada'),
@@ -347,6 +506,57 @@ class _PlanScreenState extends State<PlanScreen> {
               ),
           ]),
         ),
+        if (_drawMode)
+          Container(
+            width: double.infinity,
+            color: kGreenSoft,
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (final k in InfraKind.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          avatar: CircleAvatar(
+                              backgroundColor: Color(k.colorValue), radius: 7),
+                          label: Text(k.label),
+                          selected: _drawKind == k,
+                          onSelected: (_) => setState(() => _drawKind = k),
+                        ),
+                      ),
+                  ]),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _draft.isEmpty
+                      ? 'Toque nos pontos por onde passa o cano ou fio. '
+                          'Perto de uma parede, o ponto gruda nela.'
+                      : '${_draft.length} ${_draft.length == 1 ? 'ponto' : 'pontos'} · '
+                          '${fmtNum(InfraMark(id: '', kind: _drawKind, points: _draft).lengthM, 2)} m',
+                  style: const TextStyle(color: kGreenDark),
+                ),
+                Row(children: [
+                  TextButton.icon(
+                    onPressed: _draft.isEmpty
+                        ? null
+                        : () => setState(() => _draft.removeLast()),
+                    icon: const Icon(Icons.undo),
+                    label: const Text('Desfazer'),
+                  ),
+                  const Spacer(),
+                  FilledButton.icon(
+                    onPressed: _draft.length < 2 ? null : _finishDraw,
+                    icon: const Icon(Icons.check),
+                    label: const Text('Concluir'),
+                  ),
+                ]),
+              ],
+            ),
+          ),
         if (_moveMode)
           Container(
             width: double.infinity,
@@ -414,9 +624,10 @@ class _PlanScreenState extends State<PlanScreen> {
             ),
           ),
       ]),
-      floatingActionButton: _moveMode
+      floatingActionButton: _moveMode || _drawMode
           ? null
           : FloatingActionButton.extended(
+              heroTag: 'fab-planta',
               onPressed: _addRoom,
               icon: const Icon(Icons.add),
               label: const Text('Cômodo'),

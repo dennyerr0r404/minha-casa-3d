@@ -1,7 +1,20 @@
 # Minha Casa 3D — app Android (Flutter)
 
 App para medir, fotografar e planejar a casa, da obra à ampliação.
-Versão **0.1.0** (primeira versão funcional).
+Versão **0.2.0**.
+
+## Novidades da versão 0.2.0
+
+- **Calculadora de materiais por cômodo**: tinta (litros, demãos, rendimento e sugestão de latas/galões), piso ou revestimento (m², perda e caixas) e impermeabilizante (kg, consumo e barra nas paredes). Desconta portas e janelas (quantidade e medidas editáveis) e envia tudo para a **lista de compras** com quantidade e unidade.
+- **Lista de compras** no orçamento: itens da calculadora e itens à mão, com preço, subtotal, total e "já comprado".
+- **Importar planta em PDF ou foto**: escolha a página do PDF, calibre a escala com dois pontos e **meça qualquer distância** tocando em dois pontos. As medidas ficam salvas no projeto, e dá para recalibrar.
+- **Backup completo (.zip)** com cômodos, medidas, diário da obra, fotos, gastos, raio-X, orçamento e planta importada. **Restaurar** pede confirmação e guarda uma **cópia de segurança automática** antes de substituir.
+- **Casa em 3D**: paredes levantadas com o pé-direito de cada cômodo, portas e janelas, "paredes baixas" para ver por dentro, girar com o dedo e tocar num cômodo para abrir.
+- **Cômodos em L** e **portas e janelas desenhadas** na planta, no 3D e no PDF.
+- **Gastos reais x previsto**: lançamentos com foto da nota fiscal, previsto por fase, resumo por fase e por tipo.
+- **Raio-X da parede**: marque na planta por onde passam água, esgoto, fios e gás, com altura do chão, observação e fotos.
+- Textos do sistema (calendário, copiar/colar) em português.
+- **Migração automática**: os dados da versão 0.1.0 são convertidos sozinhos na primeira abertura, e o arquivo antigo fica guardado como `minha_casa_3d.v1.json`. O app continua funcionando sem internet.
 
 ## O que já funciona
 
@@ -9,10 +22,12 @@ Versão **0.1.0** (primeira versão funcional).
 |---|---|
 | **Início** | Resumo da casa (cômodos, m² existentes e planejados), atalhos, vários projetos e renomear projeto. |
 | **Planta** | Planta com grade em metros, zoom e arrastar. Camadas **Existente** (linha contínua) e **Futuro** (tracejado laranja), **Fotos** e **Planta importada**. Botão **+ Cômodo** com opção de encaixar à direita ou abaixo de outro cômodo. **Modo mover**: arraste os cômodos, que encaixam de 5 em 5 cm, e as fotos acompanham. **Toque e segure** num ponto para prender uma foto ali. |
-| **Cômodo** | Toque num cômodo para editar nome, largura, comprimento e pé-direito, digitando o número. Área, perímetro e área de paredes são calculados na hora. Mostra **de onde veio a medida** e a precisão. Inclui as fotos do cômodo. |
-| **Medir** | **Medir por foto com referência** (folha A4, trena aberta ou porta), com o resultado aplicado direto no cômodo. **Importar planta** (imagem) com calibração da escala por uma parede conhecida. Mostra quais modos estão disponíveis e quais vêm depois. |
-| **Obra** | Diário por fase (Fundação, Paredes, Instalações, Reboco, Acabamento e fases novas), com foto da câmera ou da galeria, observação, marcação 360° e zoom. |
-| **Exportar** | Orçamento de piso (com % de perda), pintura e rodapé, com preços em R$ salvos no projeto. **PDF** com planta, cômodos e orçamento, e **backup JSON**, os dois compartilháveis (WhatsApp, e-mail, Drive). |
+| **Cômodo** | Nome, largura, comprimento, pé-direito e **formato (retangular ou em L)**, com desenho do cômodo. Área, perímetro e paredes calculados na hora. Mostra **de onde veio a medida** e a precisão. Botão **Calculadora de materiais**. Fotos do cômodo. |
+| **Calculadora** | Tinta, piso/revestimento e impermeabilizante, descontando portas e janelas. Parâmetros salvos por cômodo. Envia para a lista de compras. |
+| **3D** | Casa em 3D (botão na Planta e na tela inicial), com camadas, paredes baixas, raio-X e nomes. |
+| **Medir** | **Medir por foto com referência**, **importar planta** (foto, imagem ou PDF) com calibração e **medir na planta importada**. |
+| **Obra** | Três abas: **Fotos** (diário por fase), **Gastos** (real x previsto, notas fiscais) e **Raio-X** (canos, fios e gás). |
+| **Exportar** | Orçamento automático (piso, pintura e rodapé), **lista de compras**, **PDF** (planta, cômodos, orçamento, lista, gastos e raio-X), **backup completo** e **restauração**. |
 
 **Salvamento automático:** cada alteração é gravada em até 0,4 s, e na hora em que o app vai para segundo plano. A gravação é atômica (arquivo temporário seguido de troca de nome), então um travamento não corrompe o projeto. Tudo fica no celular e funciona sem internet.
 
@@ -47,40 +62,57 @@ Se a automação falhar, abra o passo que ficou vermelho, copie a mensagem de er
    ```
    Para gerar um instalador (APK): `flutter build apk --release`. O arquivo fica em `build/app/outputs/flutter-apk/app-release.apk`.
 
-> **Importante:** este código foi escrito e conferido (sintaxe e lógica), mas **não pôde ser compilado** no ambiente onde foi criado. Se a primeira compilação mostrar algum erro, copie a mensagem e envie, que a correção é rápida.
+> A automação do GitHub confere o código (`flutter analyze`), roda os testes e gera o APK a cada envio para a branch `main`.
+>
+> **Atualizar sem perder dados:** cada APK gerado pelo GitHub sai com uma assinatura nova, e o Android só instala por cima quando a assinatura é a mesma. Para atualizações sem desinstalar, configure o segredo `ANDROID_KEYSTORE_BASE64` (uma chave de assinatura em base64) em *Settings → Secrets and variables → Actions*. A automação já está pronta para usá-lo. Enquanto isso, antes de trocar de versão, faça o **backup completo** e depois **restaure** na versão nova.
 
 ## Estrutura do código
 
 ```
 lib/
-  main.dart                  App, tema e barra de abas
-  models.dart                Projeto, Cômodo, Foto, Fase, Planta importada, Orçamento (com JSON)
-  store.dart                 Salvamento automático e arquivos do app
+  main.dart                  App, tema, português e barra de abas
+  models.dart                Projeto, Cômodo (retangular/L, paredes, aberturas), Foto, Fase,
+                             Gasto, Raio-X, Lista de compras, Planta importada (com JSON)
+  calculator.dart            Calculadora de materiais (tinta, piso, impermeabilizante)
+  geometry3d.dart            Câmera e montagem da cena 3D
+  migration.dart             Atualização automática dos dados de versões antigas
+  backup.dart                Backup completo (.zip) e leitura para restaurar
+  zip_lite.dart              ZIP simples usado no backup (com CRC)
+  pdf_import.dart            Páginas de PDF viram imagem (planta do arquiteto)
+  store.dart                 Salvamento automático, arquivos, backup e restauração
   format.dart                Números, R$ e datas no padrão brasileiro
-  pdf_export.dart            PDF da planta e do orçamento
-  ui.dart                    Cores e componentes visuais
+  pdf_export.dart            PDF da planta, orçamento, lista, gastos e raio-X
+  ui.dart                    Cores e componentes visuais (campo numérico, barra de previsto)
   widgets/
-    plan_painter.dart        Desenho da planta (grade, cômodos, fotos)
-    image_points_view.dart   Toques sobre imagem (calibração e medição)
+    plan_painter.dart        Desenho da planta (cômodos, portas, janelas, raio-X, fotos)
+    room_shape_preview.dart  Desenho pequeno do cômodo
+    image_points_view.dart   Toques sobre imagem com zoom (calibração e medição)
+    infra_sheet.dart         Detalhes de uma marcação do raio-X
     photo_flow.dart          Fluxo de foto: câmera/galeria → fase → salvar
   screens/
-    home_screen.dart  plan_screen.dart  room_screen.dart
-    measure_screen.dart  measure_photo_screen.dart  import_plan_screen.dart
-    obra_screen.dart  photo_detail_screen.dart  export_screen.dart
+    home_screen.dart  plan_screen.dart  room_screen.dart  calc_screen.dart
+    shopping_screen.dart  house_3d_screen.dart  measure_screen.dart
+    measure_photo_screen.dart  import_plan_screen.dart  plan_measure_screen.dart
+    obra_screen.dart  expenses_screen.dart  infra_screen.dart
+    photo_detail_screen.dart  export_screen.dart
 test/
-  widget_test.dart           Testes de cálculos, JSON e formatação
+  widget_test.dart           Cálculos básicos, JSON e formatação
+  calculator_test.dart       Calculadora: áreas, descontos, tinta, piso, impermeabilizante
+  backup_test.dart           ZIP, backup completo, restauração e migração da 0.1.0
+  geometry_test.dart         Cômodos em L, portas e janelas, 3D e raio-X
 ```
 
-Os dados ficam em `minha_casa_3d.json` na pasta de documentos do app, e as fotos em `fotos/`.
+Os dados ficam em `minha_casa_3d.json` na pasta de documentos do app, e as fotos, notas fiscais e plantas em `fotos/`. As cópias de segurança automáticas ficam em `seguranca/` (as 5 últimas).
 
 ## Próximas etapas (plano de desenvolvimento)
 
 | Etapa | Item | Caminho técnico sugerido |
 |---|---|---|
-| 3 | Importar **PDF** e **DXF** direto | `pdfx` para rasterizar a página; parser DXF para as paredes |
+| 3 | Importar **DXF** direto | Parser DXF para as paredes (o PDF já entrou na 0.2.0) |
 | 4 | **Trena laser Bluetooth** | `flutter_blue_plus` + protocolo BLE de cada fabricante (Leica DISTO, Bosch GLM), conferindo os termos de uso de cada SDK |
 | 4 | Correção de inclinação da trena | `sensors_plus` (acelerômetro) |
 | 5 | **Escanear com câmera (RA)** | ARCore (plugin Flutter ou módulo nativo Kotlin) |
 | 5 | **Visualizador 360°** | `panorama_viewer` para abrir as fotos marcadas como 360° |
-| 5 | Exportar **DXF/IFC** | Gerar DXF a partir dos retângulos dos cômodos |
-| — | Cômodos não retangulares, portas e janelas, vários pavimentos | Evoluir `Room` para polígono e adicionar `Floor` |
+| 5 | Exportar **DXF/IFC** | Gerar DXF a partir do contorno dos cômodos |
+| — | Cômodos com formato livre e vários pavimentos | Evoluir `Room` para polígono e adicionar `Floor` |
+| — | Backup automático no Google Drive | Enviar o .zip do backup completo para uma pasta escolhida |

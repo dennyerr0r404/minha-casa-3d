@@ -6,6 +6,8 @@ import '../format.dart';
 import '../models.dart';
 import '../store.dart';
 import '../ui.dart';
+import 'expenses_screen.dart';
+import 'house_3d_screen.dart';
 
 /// Tela inicial: resumo da casa, atalhos e troca de projeto.
 class HomeScreen extends StatelessWidget {
@@ -71,11 +73,26 @@ class HomeScreen extends StatelessWidget {
                           background: kOrangeSoft)),
                 ]),
                 const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () => onGoTab(1),
-                  icon: const Icon(Icons.grid_view),
-                  label: const Text('Abrir planta'),
-                ),
+                Row(children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => onGoTab(1),
+                      icon: const Icon(Icons.grid_view),
+                      label: const Text('Planta'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                              builder: (_) => const House3DScreen())),
+                      icon: const Icon(Icons.view_in_ar),
+                      label: const Text('Ver em 3D'),
+                    ),
+                  ),
+                ]),
               ],
             ),
           ),
@@ -102,15 +119,56 @@ class HomeScreen extends StatelessWidget {
               _Quick(
                   icon: Icons.upload_file,
                   title: 'Importar planta',
-                  subtitle: 'Imagem do arquiteto',
+                  subtitle: 'Foto, imagem ou PDF',
                   onTap: () => onGoTab(2)),
               _Quick(
                   icon: Icons.photo_library_outlined,
                   title: 'Diário da obra',
-                  subtitle: 'Fotos por fase',
+                  subtitle: 'Fotos, gastos e raio-X',
                   onTap: () => onGoTab(3)),
+              _Quick(
+                  icon: Icons.payments_outlined,
+                  title: 'Gastos',
+                  subtitle: 'Real x previsto',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                          builder: (_) => const ExpensesScreen()))),
+              _Quick(
+                  icon: Icons.backup_outlined,
+                  title: 'Backup',
+                  subtitle: 'Salvar ou restaurar',
+                  onTap: () => onGoTab(4)),
             ],
           ),
+          if (p.expenses.isNotEmpty || p.budgetTotal > 0) ...[
+            const SizedBox(height: 12),
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => const ExpensesScreen())),
+              child: Panel(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      p.budgetTotal > 0
+                          ? 'Gastos: ${fmtMoney(p.spentTotal)} de ${fmtMoney(p.budgetTotal)}'
+                          : 'Gastos: ${fmtMoney(p.spentTotal)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    if (p.budgetTotal > 0) ...[
+                      const SizedBox(height: 8),
+                      BudgetBar(spent: p.spentTotal, budget: p.budgetTotal),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           if (lastPhoto != null)
             InkWell(

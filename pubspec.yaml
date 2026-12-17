@@ -1,13 +1,16 @@
 name: minha_casa_3d
 description: "Minha Casa 3D: medir, fotografar e planejar a casa, da obra à ampliação."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
 
 dependencies:
   flutter:
+    sdk: flutter
+  # Textos do sistema (calendário, copiar/colar) em português
+  flutter_localizations:
     sdk: flutter
   # Fotos pela câmera ou galeria
   image_picker: ^1.1.2
@@ -17,6 +20,10 @@ dependencies:
   pdf: ^3.11.1
   # Compartilhar o PDF e o backup (WhatsApp, e-mail, Drive...)
   share_plus: ^10.1.0
+  # Escolher arquivos (planta em PDF e backup para restaurar)
+  file_selector: ^1.0.3
+  # Ler páginas de PDF como imagem (planta do arquiteto)
+  printing: ^5.13.0
 
 dev_dependencies:
   flutter_test:

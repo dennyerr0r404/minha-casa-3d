@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'screens/export_screen.dart';
 import 'screens/home_screen.dart';
@@ -23,6 +24,14 @@ class MinhaCasaApp extends StatelessWidget {
         title: 'Minha Casa 3D',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
+        // Textos do sistema (datas, copiar/colar, botões) em português.
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         home: const RootShell(),
       );
 }

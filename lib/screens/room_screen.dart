@@ -7,6 +7,8 @@ import '../models.dart';
 import '../store.dart';
 import '../ui.dart';
 import '../widgets/photo_flow.dart';
+import '../widgets/room_shape_preview.dart';
+import 'calc_screen.dart';
 import 'measure_photo_screen.dart';
 import 'photo_detail_screen.dart';
 
@@ -139,8 +141,8 @@ class _RoomScreenState extends State<RoomScreen> {
             const SizedBox(width: 8),
             Expanded(
                 child: Stat(
-                    value: '${fmtNum(r.wallArea, 1)} m²',
-                    label: 'paredes',
+                    value: '${fmtNum(r.netWallArea, 1)} m²',
+                    label: r.openings.isEmpty ? 'paredes' : 'paredes (líquido)',
                     background: Colors.white)),
           ]),
           const SizedBox(height: 16),
@@ -181,6 +183,106 @@ class _RoomScreenState extends State<RoomScreen> {
                   },
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<CutCorner>(
+                  initialValue: r.cut,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Formato'),
+                  items: [
+                    for (final c in CutCorner.values)
+                      DropdownMenuItem(
+                        value: c,
+                        child: Text(c == CutCorner.none
+                            ? 'Retangular'
+                            : 'Em L · ${c.label.toLowerCase()}'),
+                      ),
+                  ],
+                  onChanged: (c) {
+                    if (c == null) return;
+                    setState(() {
+                      if (c != CutCorner.none && r.cut == CutCorner.none) {
+                        r.cutWidth = (r.width / 2 * 100).roundToDouble() / 100;
+                        r.cutLength = (r.length / 2 * 100).roundToDouble() / 100;
+                      }
+                      r.cut = c;
+                    });
+                    store.changed();
+                  },
+                ),
+                if (r.isL) ...[
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: NumberField(
+                        key: ValueKey('${r.id}-cw-${r.cut.name}'),
+                        label: 'Largura do recorte',
+                        suffix: 'm',
+                        value: r.cutWidth,
+                        min: 0.1,
+                        max: 30,
+                        onChanged: (v) {
+                          r.cutWidth = v!;
+                          store.changed();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: NumberField(
+                        key: ValueKey('${r.id}-cl-${r.cut.name}'),
+                        label: 'Comprimento do recorte',
+                        suffix: 'm',
+                        value: r.cutLength,
+                        min: 0.1,
+                        max: 30,
+                        onChanged: (v) {
+                          r.cutLength = v!;
+                          store.changed();
+                        },
+                      ),
+                    ),
+                  ]),
+                  if (r.cutWidth >= r.width || r.cutLength >= r.length)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'O recorte precisa ser menor que o cômodo; '
+                        'o desenho usa o maior tamanho possível.',
+                        style: TextStyle(fontSize: 12, color: kOrange),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 8),
+                RoomShapePreview(room: r),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                  builder: (_) => CalcScreen(roomId: r.id)),
+            ),
+            icon: const Icon(Icons.calculate_outlined),
+            label: const Text('Calculadora de materiais'),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(
+              r.openings.isEmpty
+                  ? 'Tinta, piso e impermeabilizante. Portas e janelas são '
+                      'informadas na calculadora.'
+                  : '${r.openings.fold(0, (s, o) => s + o.quantity)} portas/janelas '
+                      '(−${fmtNum(r.openingsArea, 1)} m² de parede) · '
+                      'edite na calculadora',
+              style: const TextStyle(fontSize: 12, color: kMuted),
             ),
           ),
           const SizedBox(height: 12),
