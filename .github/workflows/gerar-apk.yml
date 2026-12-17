@@ -57,7 +57,14 @@ jobs:
 
       - name: Gerar o APK
         run: |
-          flutter build apk --release
+          # Tenta até 3 vezes: os repositórios do Gradle/Maven às vezes
+          # recusam downloads por excesso de pedidos (erro 429).
+          for i in 1 2 3; do
+            if flutter build apk --release; then break; fi
+            if [ "$i" = 3 ]; then exit 1; fi
+            echo "::warning::Falha no build (tentativa $i de 3). Nova tentativa em 60 s."
+            sleep 60
+          done
           cp build/app/outputs/flutter-apk/app-release.apk build/metro-a-metro.apk
 
       - name: Disponibilizar o APK para download

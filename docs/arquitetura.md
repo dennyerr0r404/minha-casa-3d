@@ -61,7 +61,7 @@ flutter test
 1. Java 21 e Flutter estável.
 2. `flutter create --platforms=android` gera a parte Android; o nome **Metro a Metro** e o ícone (`assets/android_icon/res`) são aplicados.
 3. Assinatura fixa, se o segredo `ANDROID_KEYSTORE_BASE64` existir.
-4. `flutter pub get` → `flutter analyze` (erros param o build) → `flutter test` → `flutter build apk --release`.
+4. `flutter pub get` → `flutter analyze` (erros param o build) → `flutter test` → `flutter build apk --release` (até 3 tentativas, porque os repositórios do Gradle às vezes recusam downloads com o erro 429).
 5. Artefato **metro-a-metro-apk** com `metro-a-metro.apk`.
 
 ## Publicar uma versão nova (roteiro)

@@ -22,6 +22,7 @@ sobe a cada APK publicado.
 ### Mudanças
 - As cores do app viraram uma **paleta** trocável (`AppPalette` em `lib/ui.dart`); todas as telas, a planta e o 3D usam a paleta. A imagem da planta compartilhada continua sempre clara.
 - Versão mostrada nos Ajustes e gravada nos backups: 0.3.0.
+- Automação do GitHub: o passo que gera o APK tenta até 3 vezes quando os repositórios do Gradle recusam downloads (erro 429).
 
 ### Testes
 - `test/plan_reader_test.dart`: leitura de cotas, áreas, medidas e nomes; associação nome → área/medidas; escala por cota total, em cadeia e vertical (também com imagem reduzida); posição dos cômodos.

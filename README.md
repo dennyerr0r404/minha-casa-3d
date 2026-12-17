@@ -1,4 +1,4 @@
-# Metro a Metro — app Android (Flutter)
+# Metro a Metro — (Flutter)
 
 App para medir, fotografar e planejar a casa, da obra à ampliação.
 Versão **0.3.0** (17/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
