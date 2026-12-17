@@ -206,7 +206,7 @@ class _ExportScreenState extends State<ExportScreen> {
       showDragHandle: true,
       builder: (sheet) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
                 'Cópias feitas automaticamente antes de substituir um projeto '
@@ -281,7 +281,7 @@ class _ExportScreenState extends State<ExportScreen> {
           ),
           const SizedBox(height: 12),
           if (rooms.isEmpty)
-            const Text('Nenhum cômodo nesta seleção.',
+            Text('Nenhum cômodo nesta seleção.',
                 style: TextStyle(color: kMuted)),
           Panel(
             padding: const EdgeInsets.all(12),
@@ -298,7 +298,7 @@ class _ExportScreenState extends State<ExportScreen> {
                                 const TextStyle(fontWeight: FontWeight.w600)),
                         Text(
                             '${fmtNum(Project.quantity(it, rooms, p.lossPercent))} ${it.unit}',
-                            style: const TextStyle(color: kMuted)),
+                            style: TextStyle(color: kMuted)),
                       ],
                     ),
                   ),
@@ -350,7 +350,7 @@ class _ExportScreenState extends State<ExportScreen> {
                           TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ),
                 Text(fmtMoney(total),
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
                         color: kGreen)),
@@ -358,7 +358,7 @@ class _ExportScreenState extends State<ExportScreen> {
             ]),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'A pintura desconta as portas e janelas informadas na calculadora '
             'de cada cômodo. Os preços ficam salvos neste projeto.',
             style: TextStyle(fontSize: 12, color: kMuted),
@@ -382,7 +382,7 @@ class _ExportScreenState extends State<ExportScreen> {
             label: const Text('Só os dados, sem fotos (JSON)'),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'DXF (AutoCAD) e IFC (BIM) ficam para uma próxima versão.',
             style: TextStyle(fontSize: 12, color: kMuted),
           ),
@@ -415,7 +415,7 @@ class _ExportScreenState extends State<ExportScreen> {
             icon: const Icon(Icons.history),
             label: const Text('Cópias de segurança automáticas'),
           ),
-          const Text(
+          Text(
             'O backup completo é um único arquivo .zip com cômodos, medidas, '
             'diário da obra, gastos, raio-X, orçamento e a planta importada. '
             'Guarde no Google Drive ou mande para você mesmo no WhatsApp ou '

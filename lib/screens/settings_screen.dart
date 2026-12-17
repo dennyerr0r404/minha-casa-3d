@@ -9,7 +9,7 @@ import '../ui.dart';
 import '../widgets/logo.dart';
 import 'guide_screen.dart';
 
-const kAppVersion = '0.2.1';
+const kAppVersion = '0.3.0';
 
 /// Ajustes e dados: lixeira, pontos de restauração, excluir projeto,
 /// apagar tudo e o guia.
@@ -30,7 +30,7 @@ class SettingsScreen extends StatelessWidget {
             child: Column(children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.delete_outline, color: kGreen),
+                leading: Icon(Icons.delete_outline, color: kGreen),
                 title: const Text('Lixeira'),
                 subtitle: Text(store.trash.isEmpty
                     ? 'Vazia. O que você exclui fica aqui por $kTrashDays dias.'
@@ -44,7 +44,7 @@ class SettingsScreen extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.history, color: kGreen),
+                leading: Icon(Icons.history, color: kGreen),
                 title: const Text('Pontos de restauração'),
                 subtitle: const Text(
                     'Uma cópia de tudo por dia de uso (últimos 14 dias).'),
@@ -60,18 +60,37 @@ class SettingsScreen extends StatelessWidget {
           Panel(
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.folder_delete_outlined, color: kOrange),
+              leading: Icon(Icons.folder_delete_outlined, color: kOrange),
               title: Text('Excluir "${p.name}"'),
               subtitle: const Text(
                   'Vai para a lixeira com fotos e gastos. Dá para recuperar por 30 dias.'),
               onTap: () => _deleteProject(context),
             ),
           ),
+          const SectionTitle('Aparência'),
+          Panel(
+            child: Column(children: [
+              for (final c in ThemeChoice.values)
+                RadioListTile<ThemeChoice>(
+                  contentPadding: EdgeInsets.zero,
+                  value: c,
+                  groupValue: store.themeChoice,
+                  onChanged: (v) {
+                    if (v != null) store.setThemeChoice(v);
+                  },
+                  title: Text('Tema ${c.label.toLowerCase()}'),
+                  subtitle: c == ThemeChoice.sistema
+                      ? const Text(
+                          'Fica escuro quando o celular estiver no modo escuro.')
+                      : null,
+                ),
+            ]),
+          ),
           const SectionTitle('Ajuda'),
           Panel(
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.school_outlined, color: kGreen),
+              leading: Icon(Icons.school_outlined, color: kGreen),
               title: const Text('Ver o guia de primeiros passos'),
               onTap: () => Navigator.push(
                   context,
@@ -84,11 +103,11 @@ class SettingsScreen extends StatelessWidget {
           Panel(
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.warning_amber_rounded,
-                  color: Colors.red),
-              title: const Text('Apagar tudo',
+              leading: Icon(Icons.warning_amber_rounded,
+                  color: kDanger),
+              title: Text('Apagar tudo',
                   style: TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.w700)),
+                      color: kDanger, fontWeight: FontWeight.w700)),
               subtitle: const Text(
                   'Todos os projetos, fotos, lixeira e pontos de restauração. Não tem volta.'),
               onTap: () => _wipe(context),
@@ -97,7 +116,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 24),
           const Center(child: MetroLogo(size: 56)),
           const SizedBox(height: 8),
-          const Center(
+          Center(
             child: Text('Metro a Metro · versão $kAppVersion',
                 style: TextStyle(color: kMuted)),
           ),
@@ -125,7 +144,7 @@ class SettingsScreen extends StatelessWidget {
     final step1 = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
-        icon: const Icon(Icons.warning_amber_rounded, color: Colors.red),
+        icon: Icon(Icons.warning_amber_rounded, color: kDanger),
         title: const Text('Apagar tudo?'),
         content: Text(
             'Isso apaga ${store.projects.length} ${store.projects.length == 1 ? 'projeto' : 'projetos'}, '
@@ -140,7 +159,7 @@ class SettingsScreen extends StatelessWidget {
               onPressed: () => Navigator.pop(d, 'backup'),
               child: const Text('Fazer backup antes')),
           FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(backgroundColor: kDanger),
               onPressed: () => Navigator.pop(d, 'go'),
               child: const Text('Continuar')),
         ],
@@ -218,7 +237,7 @@ class _TypeToConfirmState extends State<_TypeToConfirm> {
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancelar')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Colors.red),
+          style: FilledButton.styleFrom(backgroundColor: kDanger),
           onPressed: ok ? () => Navigator.pop(context, true) : null,
           child: const Text('Apagar tudo'),
         ),
@@ -262,7 +281,7 @@ class TrashScreen extends StatelessWidget {
         ],
       ),
       body: store.trash.isEmpty
-          ? const Center(
+          ? Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
                 child: Text(
@@ -350,7 +369,7 @@ class _RestorePointsScreenState extends State<RestorePointsScreen> {
           }
           final points = snap.data!;
           if (points.isEmpty) {
-            return const Center(
+            return Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
                 child: Text(
@@ -372,7 +391,7 @@ class _RestorePointsScreenState extends State<RestorePointsScreen> {
               for (final pt in points)
                 Card(
                   child: ExpansionTile(
-                    leading: const Icon(Icons.history, color: kGreen),
+                    leading: Icon(Icons.history, color: kGreen),
                     title: Text(fmtDate(pt.date)),
                     subtitle: Text('${pt.projects.length} '
                         '${pt.projects.length == 1 ? 'projeto' : 'projetos'}'),

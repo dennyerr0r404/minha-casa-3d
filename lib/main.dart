@@ -18,11 +18,49 @@ void main() {
   store.load();
 }
 
-class MinhaCasaApp extends StatelessWidget {
+/// O app. Escuta o tema escolhido (e o tema do celular, na opção
+/// "Igual ao celular") e troca a paleta de cores na hora.
+class MinhaCasaApp extends StatefulWidget {
   const MinhaCasaApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  State<MinhaCasaApp> createState() => _MinhaCasaAppState();
+}
+
+class _MinhaCasaAppState extends State<MinhaCasaApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.read(context);
+    return ValueListenableBuilder<ThemeChoice>(
+      valueListenable: store.themeNotifier,
+      builder: (context, choice, _) {
+        final dark = resolveDark(choice,
+            WidgetsBinding.instance.platformDispatcher.platformBrightness);
+        usePalette(dark ? kDarkPalette : kLightPalette);
+        // A chave muda com o tema: as telas são refeitas com as novas cores.
+        return _app(ValueKey<bool>(dark));
+      },
+    );
+  }
+
+  Widget _app(Key key) => MaterialApp(
+        key: key,
         title: 'Metro a Metro',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),

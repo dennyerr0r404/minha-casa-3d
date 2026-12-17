@@ -37,7 +37,7 @@ class ShoppingListSection extends StatelessWidget {
       children: [
         if (showTitle) const SectionTitle('Lista de compras'),
         if (items.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(bottom: 8),
             child: Text(
               'Vazia. Abra um cômodo → Calculadora de materiais para enviar '
@@ -89,7 +89,7 @@ class ShoppingListSection extends StatelessWidget {
                             fontSize: 16, fontWeight: FontWeight.w700)),
                   ),
                   Text(fmtMoney(p.shoppingTotal),
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           color: kGreen)),
@@ -99,11 +99,11 @@ class ShoppingListSection extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Row(children: [
-                    const Expanded(
+                    Expanded(
                         child: Text('Já comprado',
                             style: TextStyle(color: kMuted))),
                     Text(fmtMoney(bought),
-                        style: const TextStyle(color: kMuted)),
+                        style: TextStyle(color: kMuted)),
                   ]),
                 ),
             ]),

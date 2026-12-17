@@ -1,0 +1,85 @@
+# Arquitetura e manutenção
+
+Versão 0.3.0 · atualizado em 17/12/2026
+
+## Visão geral
+
+- **Flutter** (Android), Material 3, textos em português do Brasil.
+- **Sem servidor:** dados, fotos e plantas ficam na pasta do app no celular. O único recurso de "inteligência" (leitura de texto da planta) roda no aparelho com o ML Kit.
+- **Estado:** um `AppStore` (`lib/store.dart`, `ChangeNotifier`) publicado na árvore por `StoreScope` (`InheritedNotifier`). Telas leem com `StoreScope.of(context)` (redesenham ao mudar) ou `StoreScope.read(context)` (em ações).
+- **Modelo:** `lib/models.dart` (`Project`, `Room`, `PhotoPin`, `Expense`, `InfraMark`, `PlanBackground`...), todos com `toJson`/`fromJson`.
+
+## Dados no celular
+
+| Onde | O quê |
+|---|---|
+| `minha_casa_3d.json` | Todos os projetos, lixeira e ajustes (`settings`: guia visto, tema) |
+| `fotos/` | Fotos, notas fiscais e plantas importadas |
+| `seguranca/` | Cópias automáticas antes de restaurar (as 5 últimas) |
+| pontos de restauração | Uma cópia por dia de uso (14 dias) |
+
+- **Gravação:** até 0,4 s depois de cada alteração e ao ir para segundo plano; arquivo temporário + troca de nome (não corrompe se o app fechar no meio).
+- **Formato:** `kDataVersion` em `lib/migration.dart`. Ao mudar o formato, aumente o número e escreva a migração em `migrateAppData` (o arquivo antigo é guardado como `minha_casa_3d.vN.json`).
+- **Desfazer:** `ProjectHistory` (`lib/history.dart`), 40 passos. Toda alteração de projeto passa por `store.changed()`, que registra um passo. Agrupe numa só chamada o que deve ser desfeito junto (exemplo: planta importada + cômodos).
+- **Ajustes** que não são do projeto (tema, guia) vão em `settings` e **não** passam pelo desfazer.
+
+## Telas principais
+
+`main.dart` (abas) → `home_screen`, `plan_screen`, `measure_screen`,
+`obra_screen`, `export_screen`. Telas de detalhe: `room_screen`,
+`calc_screen`, `house_3d_screen`, `import_plan_screen` →
+`plan_review_screen`, `plan_measure_screen`, `settings_screen`,
+`guide_screen`.
+
+## Funções com documento próprio
+
+- [Leitura automática da planta](leitura-automatica-da-planta.md)
+- [Tema escuro](tema-escuro.md) — inclui as regras de cor para todo código novo
+
+## Testes
+
+```
+flutter test
+```
+
+| Arquivo | Cobre |
+|---|---|
+| `widget_test.dart` | Cálculos básicos, JSON, formatação |
+| `calculator_test.dart` | Calculadora de materiais |
+| `backup_test.dart` | ZIP, backup, restauração, migração |
+| `geometry_test.dart` | Cômodos em L, aberturas, 3D, raio-X |
+| `data_safety_test.dart` | Desfazer, lixeira, restauração, edição com o dedo |
+| `plan_reader_test.dart` | Leitura da planta (cotas, escala, cômodos) |
+| `theme_test.dart` | Tema e contraste |
+
+`lib/plan_reader.dart` não usa Flutter: dá para testar a lógica com o Dart puro.
+
+## Gerar o APK (GitHub Actions)
+
+`.github/workflows/gerar-apk.yml`, a cada envio para `main` ou manual:
+
+1. Java 21 e Flutter estável.
+2. `flutter create --platforms=android` gera a parte Android; o nome **Metro a Metro** e o ícone (`assets/android_icon/res`) são aplicados.
+3. Assinatura fixa, se o segredo `ANDROID_KEYSTORE_BASE64` existir.
+4. `flutter pub get` → `flutter analyze` (erros param o build) → `flutter test` → `flutter build apk --release`.
+5. Artefato **metro-a-metro-apk** com `metro-a-metro.apk`.
+
+## Publicar uma versão nova (roteiro)
+
+1. Suba `version:` no `pubspec.yaml` (o número depois do `+` sempre aumenta).
+2. Atualize `kAppVersion` em `lib/screens/settings_screen.dart` e em `lib/backup.dart`.
+3. Escreva a entrada no `CHANGELOG.md` e as novidades no `README.md`.
+4. Documente funções novas em `docs/`.
+5. Envie para `main`, acompanhe o Actions e baixe o artefato.
+
+## Dependências
+
+| Pacote | Uso |
+|---|---|
+| `image_picker` | Câmera e galeria |
+| `path_provider` | Pasta do app |
+| `pdf`, `printing` | Gerar PDF; ler páginas de PDF como imagem |
+| `share_plus` | Compartilhar PDF, imagem e backup |
+| `file_selector` | Escolher PDF e backup |
+| `google_mlkit_text_recognition` | Ler o texto da planta no celular (offline) |
+| `flutter_localizations` | Textos do sistema em português |

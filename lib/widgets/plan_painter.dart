@@ -37,8 +37,9 @@ void drawOpeningSymbol(
   double ppm, {
   required Color gapColor,
   double wallWidth = 2.5,
-  Color color = kInk,
+  Color? color,
 }) {
+  final ink = color ?? kInk;
   final w = po.wall;
   final a = tr(w.sx + w.ux * po.start, w.sy + w.uy * po.start);
   final b = tr(w.sx + w.ux * po.end, w.sy + w.uy * po.end);
@@ -56,7 +57,7 @@ void drawOpeningSymbol(
         ..strokeWidth = wallWidth + 3);
 
   final jamb = Paint()
-    ..color = color
+    ..color = ink
     ..strokeWidth = 2;
   final half = n * (wallWidth / 2 + 2);
   canvas.drawLine(a - half, a + half, jamb);
@@ -68,7 +69,7 @@ void drawOpeningSymbol(
         a,
         tip,
         Paint()
-          ..color = color
+          ..color = ink
           ..strokeWidth = 2);
     final cross = u.dx * n.dy - u.dy * n.dx;
     final arc = Path()
@@ -77,12 +78,12 @@ void drawOpeningSymbol(
     canvas.drawPath(
         arc,
         Paint()
-          ..color = color.withValues(alpha: 0.7)
+          ..color = ink.withValues(alpha: 0.7)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2);
   } else {
     final thin = Paint()
-      ..color = color
+      ..color = ink
       ..strokeWidth = 1.3;
     final off = n * (wallWidth / 2 + 1);
     canvas.drawLine(a + off, b + off, thin);
@@ -150,7 +151,7 @@ class PlanPainter extends CustomPainter {
     }
     // Portas e janelas por cima de todas as paredes (inclusive as vizinhas).
     for (final r in visible) {
-      final gap = r.layer == Layer.futuro ? kOrangeSoft : Colors.white;
+      final gap = r.layer == Layer.futuro ? kOrangeSoft : kCard;
       for (final po in r.placedOpenings) {
         drawOpeningSymbol(canvas, po, _tr, kPpm,
             gapColor: gap,
@@ -178,12 +179,12 @@ class PlanPainter extends CustomPainter {
 
   void _grid(Canvas canvas, Size size) {
     final minor = Paint()
-      ..color = const Color(0xFFEEF1ED)
+      ..color = palette.paperGrid
       ..strokeWidth = 1;
     final major = Paint()
-      ..color = const Color(0xFFDCE2DD)
+      ..color = palette.paperGridMajor
       ..strokeWidth = 1;
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFAFBF9));
+    canvas.drawRect(Offset.zero & size, Paint()..color = kPaper);
     for (var m = 0.0; m <= kWorldMeters; m += 0.5) {
       final isMajor = m == m.roundToDouble();
       final p = isMajor ? major : minor;
@@ -202,7 +203,7 @@ class PlanPainter extends CustomPainter {
         Paint()
           ..color = future
               ? kOrangeSoft.withValues(alpha: 0.9)
-              : Colors.white.withValues(alpha: 0.85));
+              : kCard.withValues(alpha: 0.85));
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = selected ? 4 : 2.5
@@ -271,7 +272,7 @@ class PlanPainter extends CustomPainter {
             ..strokeWidth = 7
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round
-            ..color = Colors.white.withValues(alpha: 0.9));
+            ..color = kCard.withValues(alpha: 0.9));
       final line = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.5
@@ -288,7 +289,7 @@ class PlanPainter extends CustomPainter {
     }
     for (var i = 0; i < offs.length; i++) {
       final end = i == 0 || i == offs.length - 1;
-      canvas.drawCircle(offs[i], end ? 5.5 : 3.5, Paint()..color = Colors.white);
+      canvas.drawCircle(offs[i], end ? 5.5 : 3.5, Paint()..color = kCard);
       canvas.drawCircle(offs[i], end ? 4 : 2.5, Paint()..color = color);
     }
   }
@@ -303,7 +304,7 @@ class PlanPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.5
-          ..color = Colors.white);
+          ..color = kCard);
     final icon = is360 ? Icons.panorama_photosphere : Icons.photo_camera;
     final tp = TextPainter(
       textDirection: TextDirection.ltr,
@@ -313,7 +314,7 @@ class PlanPainter extends CustomPainter {
           fontSize: 16,
           fontFamily: icon.fontFamily,
           package: icon.fontPackage,
-          color: Colors.white,
+          color: kOnAccent,
         ),
       ),
     )..layout();
@@ -328,7 +329,7 @@ class PlanPainter extends CustomPainter {
     canvas.drawLine(origin, origin + const Offset(kPpm, 0), p);
     final tp = TextPainter(
       textDirection: TextDirection.ltr,
-      text: const TextSpan(
+      text: TextSpan(
           text: '1 m', style: TextStyle(fontSize: 12, color: kInk)),
     )..layout();
     tp.paint(canvas, origin + const Offset(kPpm + 6, -8));

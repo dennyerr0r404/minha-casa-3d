@@ -34,6 +34,13 @@ const _pages = [
         'paredes para mudar o tamanho. Elas grudam nas paredes vizinhas.',
   ),
   _GuidePage(
+    Icons.upload_file,
+    'Já tem a planta?',
+    'Em Medir, toque em "Importar planta pronta" e escolha a foto ou o PDF. '
+        'O app lê as cotas e os cômodos sozinho, calcula áreas e paredes, e '
+        'deixa a planta pronta como base para as próximas reformas.',
+  ),
+  _GuidePage(
     Icons.photo_camera_outlined,
     'Registre a obra',
     'Tire fotos antes de rebocar, marque canos e fios no raio-X da parede '
@@ -45,6 +52,12 @@ const _pages = [
     'Errou? Toque em desfazer (↶). O que você exclui vai para a lixeira '
         'por 30 dias, e o app guarda um ponto de restauração por dia. Para '
         'trocar de celular, use o backup completo em Exportar.',
+  ),
+  _GuidePage(
+    Icons.dark_mode_outlined,
+    'Claro ou escuro',
+    'O botão de lua na tela inicial liga o tema escuro, mais confortável à '
+        'noite. Em Ajustes dá para escolher seguir o tema do celular.',
   ),
 ];
 
@@ -79,7 +92,7 @@ class _GuideScreenState extends State<GuideScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: kCard,
         body: SafeArea(
           child: Column(children: [
             Align(
@@ -109,14 +122,14 @@ class _GuideScreenState extends State<GuideScreen> {
                           const SizedBox(height: 32),
                           Text(pg.title,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 24,
                                   fontWeight: FontWeight.w700,
                                   color: kInk)),
                           const SizedBox(height: 16),
                           Text(pg.text,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 16, height: 1.45, color: kMuted)),
                         ],
                       ),

@@ -232,7 +232,7 @@ class _House3DScreenState extends State<House3DScreen> {
       body: Column(children: [
         Expanded(
           child: p.rooms.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
@@ -243,7 +243,7 @@ class _House3DScreenState extends State<House3DScreen> {
                   ),
                 )
               : rooms.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text('Ligue uma camada abaixo.',
                           style: TextStyle(color: kMuted)))
                   : LayoutBuilder(builder: (context, box) {
@@ -274,7 +274,7 @@ class _House3DScreenState extends State<House3DScreen> {
                     }),
         ),
         Container(
-          color: Colors.white,
+          color: kCard,
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: SafeArea(
             top: false,
@@ -312,7 +312,7 @@ class _House3DScreenState extends State<House3DScreen> {
                   ),
                 ]),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Arraste para girar · dois dedos para zoom · toque num '
                   'cômodo para abrir · toque duplo volta ao início',
                   style: TextStyle(fontSize: 12, color: kMuted),
@@ -334,7 +334,7 @@ class _HousePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF7F8F5));
+    canvas.drawRect(Offset.zero & size, Paint()..color = kPaper);
     for (final f in faces) {
       canvas.drawPath(f.path, Paint()..color = f.fill);
       if (f.stroke != null) {
@@ -358,7 +358,7 @@ class _HousePainter extends CustomPainter {
             ..strokeWidth = 6
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round
-            ..color = Colors.white.withValues(alpha: 0.85));
+            ..color = kCard.withValues(alpha: 0.85));
       canvas.drawPath(
           path,
           Paint()
@@ -384,7 +384,7 @@ class _HousePainter extends CustomPainter {
           center: l.pos, width: tp.width + 12, height: tp.height + 6);
       canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(8)),
-          Paint()..color = Colors.white.withValues(alpha: 0.85));
+          Paint()..color = kCard.withValues(alpha: 0.85));
       tp.paint(canvas, l.pos - Offset(tp.width / 2, tp.height / 2));
     }
   }

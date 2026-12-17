@@ -105,7 +105,7 @@ class _SegmentsPainter extends CustomPainter {
           text: TextSpan(
             text: ' ${s.label} ',
             style: TextStyle(
-                color: Colors.white,
+                color: kOnAccent,
                 backgroundColor: s.color,
                 fontSize: 15 * k,
                 fontWeight: FontWeight.w700),
@@ -140,7 +140,7 @@ class StepBanner extends StatelessWidget {
         color: kGreenSoft,
         padding: const EdgeInsets.all(12),
         child: Text(text,
-            style: const TextStyle(
+            style: TextStyle(
                 color: kGreenDark, fontWeight: FontWeight.w600, height: 1.35)),
       );
 }

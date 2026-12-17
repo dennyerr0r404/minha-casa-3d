@@ -81,9 +81,9 @@ class ExpensesTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Gasto até agora', style: TextStyle(color: kMuted)),
+                Text('Gasto até agora', style: TextStyle(color: kMuted)),
                 Text(fmtMoney(spent),
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w800,
                         color: kGreenDark)),
@@ -92,7 +92,7 @@ class ExpensesTab extends StatelessWidget {
                   Text(
                       'de ${fmtMoney(budget)} previstos · '
                       '${fmtNum(spent / budget * 100, 0)}%',
-                      style: const TextStyle(color: kMuted)),
+                      style: TextStyle(color: kMuted)),
                   const SizedBox(height: 8),
                   BudgetBar(spent: spent, budget: budget),
                   const SizedBox(height: 6),
@@ -103,11 +103,11 @@ class ExpensesTab extends StatelessWidget {
                     style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: spent > budget
-                            ? const Color(0xFFC62828)
+                            ? kDanger
                             : kGreenDark),
                   ),
                 ] else
-                  const Text(
+                  Text(
                     'Toque numa fase abaixo para dizer quanto você prevê '
                     'gastar nela. Assim o app compara o real com o previsto.',
                     style: TextStyle(color: kMuted),
@@ -139,13 +139,13 @@ class ExpensesTab extends StatelessWidget {
                                 : '${fmtMoney(p.spentIn(ph.id))} de ${fmtMoney(ph.budget!)}',
                             style: const TextStyle(fontSize: 13),
                           ),
-                          const Icon(Icons.chevron_right, color: kMuted),
+                          Icon(Icons.chevron_right, color: kMuted),
                         ]),
                         if (ph.budget != null && ph.budget! > 0) ...[
                           const SizedBox(height: 6),
                           BudgetBar(spent: p.spentIn(ph.id), budget: ph.budget!),
                         ] else
-                          const Text('sem previsto · toque para definir',
+                          Text('sem previsto · toque para definir',
                               style: TextStyle(fontSize: 12, color: kMuted)),
                       ],
                     ),
@@ -197,7 +197,7 @@ class ExpensesTab extends StatelessWidget {
           ],
           const SectionTitle('Lançamentos'),
           if (list.isEmpty)
-            const Text('Nenhum gasto lançado ainda. Toque em "Gasto".',
+            Text('Nenhum gasto lançado ainda. Toque em "Gasto".',
                 style: TextStyle(color: kMuted)),
           if (list.isNotEmpty)
             Panel(

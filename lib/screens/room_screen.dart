@@ -144,19 +144,19 @@ class _RoomScreenState extends State<RoomScreen> {
                 child: Stat(
                     value: '${fmtNum(r.area)} m²',
                     label: 'área',
-                    background: Colors.white)),
+                    background: kCard)),
             const SizedBox(width: 8),
             Expanded(
                 child: Stat(
                     value: '${fmtNum(r.perimeter)} m',
                     label: 'perímetro',
-                    background: Colors.white)),
+                    background: kCard)),
             const SizedBox(width: 8),
             Expanded(
                 child: Stat(
                     value: '${fmtNum(r.netWallArea, 1)} m²',
                     label: r.openings.isEmpty ? 'paredes' : 'paredes (líquido)',
-                    background: Colors.white)),
+                    background: kCard)),
           ]),
           const SizedBox(height: 16),
           Panel(
@@ -262,7 +262,7 @@ class _RoomScreenState extends State<RoomScreen> {
                     ),
                   ]),
                   if (r.cutWidth >= r.width || r.cutLength >= r.length)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 6),
                       child: Text(
                         'O recorte precisa ser menor que o cômodo; '
@@ -295,7 +295,7 @@ class _RoomScreenState extends State<RoomScreen> {
                   : '${r.openings.fold(0, (s, o) => s + o.quantity)} portas/janelas '
                       '(−${fmtNum(r.openingsArea, 1)} m² de parede) · '
                       'edite na calculadora',
-              style: const TextStyle(fontSize: 12, color: kMuted),
+              style: TextStyle(fontSize: 12, color: kMuted),
             ),
           ),
           const SizedBox(height: 12),
@@ -303,11 +303,11 @@ class _RoomScreenState extends State<RoomScreen> {
             color: kGreenSoft,
             borderColor: null,
             child: Row(children: [
-              const Icon(Icons.verified_outlined, color: kGreenDark),
+              Icon(Icons.verified_outlined, color: kGreenDark),
               const SizedBox(width: 12),
               Expanded(
                 child: Text('${r.source.label}\n${r.source.precision}',
-                    style: const TextStyle(color: kGreenDark, height: 1.4)),
+                    style: TextStyle(color: kGreenDark, height: 1.4)),
               ),
             ]),
           ),
@@ -320,7 +320,7 @@ class _RoomScreenState extends State<RoomScreen> {
           const SizedBox(height: 8),
           const SectionTitle('Fotos deste cômodo'),
           if (photos.isEmpty)
-            const Text('Nenhuma foto ainda.', style: TextStyle(color: kMuted)),
+            Text('Nenhuma foto ainda.', style: TextStyle(color: kMuted)),
           if (photos.isNotEmpty)
             GridView.count(
               crossAxisCount: 3,

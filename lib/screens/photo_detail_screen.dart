@@ -87,7 +87,7 @@ class _PhotoDetailScreenState extends State<PhotoDetailScreen> {
                   '${fmtDateTime(photo.takenAt)}'
                   '${room != null ? ' · ${room.name}' : ''}'
                   '${photo.pinned ? ' · presa na planta' : ''}',
-                  style: const TextStyle(color: kMuted),
+                  style: TextStyle(color: kMuted),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(

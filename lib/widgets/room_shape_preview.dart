@@ -66,7 +66,7 @@ class _RoomPreviewPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
         text: TextSpan(
             text: fmtNum(w.length),
-            style: const TextStyle(fontSize: 11, color: kMuted)),
+            style: TextStyle(fontSize: 11, color: kMuted)),
       )..layout();
       tp.paint(canvas, mid + out - Offset(tp.width / 2, tp.height / 2));
     }

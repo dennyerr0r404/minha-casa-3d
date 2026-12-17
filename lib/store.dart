@@ -10,6 +10,7 @@ import 'format.dart';
 import 'history.dart';
 import 'migration.dart';
 import 'models.dart';
+import 'theme_choice.dart';
 import 'trash.dart';
 
 /// Apaga um arquivo sem reclamar se ele não existir.
@@ -95,6 +96,7 @@ class AppStore extends ChangeNotifier {
       currentId = projects.first.id;
     }
     loaded = true;
+    themeNotifier.value = themeChoice;
     _resetHistory();
     notifyListeners();
     // Tarefas de manutenção, sem travar a abertura.
@@ -421,6 +423,7 @@ class AppStore extends ChangeNotifier {
       }
     } catch (_) {}
     final guide = settings['guideSeen'];
+    final theme = settings['theme'];
     projects
       ..clear()
       ..add(Project.create('Minha casa'));
@@ -428,12 +431,26 @@ class AppStore extends ChangeNotifier {
     trash.clear();
     settings.clear();
     if (guide != null) settings['guideSeen'] = guide;
+    if (theme != null) settings['theme'] = theme;
     _resetHistory();
     notifyListeners();
     await saveNow();
   }
 
   bool get guideSeen => settings['guideSeen'] == true;
+
+  /// Tema escolhido (claro, escuro ou igual ao celular). O app inteiro
+  /// escuta [themeNotifier] para trocar as cores na hora.
+  ThemeChoice get themeChoice => themeChoiceFrom(settings['theme']);
+  final ValueNotifier<ThemeChoice> themeNotifier =
+      ValueNotifier(ThemeChoice.claro);
+
+  void setThemeChoice(ThemeChoice c) {
+    settings['theme'] = c.name;
+    themeNotifier.value = c;
+    notifyListeners();
+    _scheduleSave();
+  }
 
   void setGuideSeen() {
     settings['guideSeen'] = true;

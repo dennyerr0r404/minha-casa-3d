@@ -178,7 +178,7 @@ class _InfraSheetBodyState extends State<_InfraSheetBody> {
             Padding(
               padding: const EdgeInsets.only(top: 4, bottom: 12),
               child: Text('Marcado em ${fmtDate(m.createdAt)}',
-                  style: const TextStyle(color: kMuted, fontSize: 12)),
+                  style: TextStyle(color: kMuted, fontSize: 12)),
             ),
             Wrap(spacing: 6, runSpacing: 6, children: [
               for (final k in InfraKind.values)
@@ -221,7 +221,7 @@ class _InfraSheetBodyState extends State<_InfraSheetBody> {
             ),
             const SectionTitle('Fotos'),
             if (photos.isEmpty)
-              const Text(
+              Text(
                   'Nenhuma ainda. Fotografe com uma trena aberta ao lado: '
                   'fica fácil saber a distância depois.',
                   style: TextStyle(color: kMuted)),

@@ -1,7 +1,7 @@
 name: minha_casa_3d
 description: "Metro a Metro: medir, fotografar e planejar a casa, da obra à ampliação."
 publish_to: 'none'
-version: 0.2.1+3
+version: 0.3.0+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -24,6 +24,10 @@ dependencies:
   file_selector: ^1.0.3
   # Ler páginas de PDF como imagem (planta do arquiteto)
   printing: ^5.13.0
+  # Ler o texto da planta importada (cotas, nomes e áreas) no próprio
+  # celular, sem internet. A faixa larga deixa o "pub" escolher a versão
+  # que combina com o Flutter da máquina de build.
+  google_mlkit_text_recognition: '>=0.13.0 <2.0.0'
 
 dev_dependencies:
   flutter_test:

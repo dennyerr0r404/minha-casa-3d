@@ -111,7 +111,7 @@ class _CalcScreenState extends State<CalcScreen> {
                   '${fmtNum(r.width)} × ${fmtNum(r.length)} m · '
                   'pé-direito ${fmtNum(r.ceiling)} m'
                   '${r.isL ? '\nEm L: recorte de ${fmtNum(r.cw)} × ${fmtNum(r.cl)} m' : ''}',
-                  style: const TextStyle(color: kMuted, height: 1.4),
+                  style: TextStyle(color: kMuted, height: 1.4),
                 ),
                 const SizedBox(height: 10),
                 Row(children: [
@@ -138,7 +138,7 @@ class _CalcScreenState extends State<CalcScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'As medidas vêm do cadastro do cômodo. Para mudar, volte e '
                   'edite o cômodo.',
                   style: TextStyle(fontSize: 12, color: kMuted),
@@ -150,7 +150,7 @@ class _CalcScreenState extends State<CalcScreen> {
           // ---------- Portas e janelas ----------
           const SectionTitle('Portas e janelas (descontadas da parede)'),
           if (r.openings.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
                   'Nenhuma ainda. Use os botões abaixo: as medidas padrão já '
@@ -357,7 +357,7 @@ class _CalcScreenState extends State<CalcScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
-          color: Colors.white,
+          color: kCard,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: FilledButton.icon(
             onPressed: () => _send(r, res),
@@ -405,11 +405,11 @@ class _ResultCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(value,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
                             color: kGreenDark)),
-                    Text(title, style: const TextStyle(color: kMuted)),
+                    Text(title, style: TextStyle(color: kMuted)),
                   ],
                 ),
               ),

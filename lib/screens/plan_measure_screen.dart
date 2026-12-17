@@ -57,7 +57,7 @@ class _PlanMeasureScreenState extends State<PlanMeasureScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Nenhuma planta importada neste projeto ainda.',
+              Text('Nenhuma planta importada neste projeto ainda.',
                   style: TextStyle(color: kMuted)),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -126,7 +126,7 @@ class _PlanMeasureScreenState extends State<PlanMeasureScreen> {
           ),
         ),
         Container(
-          color: Colors.white,
+          color: kCard,
           child: SafeArea(
             top: false,
             child: Column(
@@ -177,7 +177,7 @@ class _PlanMeasureScreenState extends State<PlanMeasureScreen> {
                     const Spacer(),
                     Text(
                       'Escala: 1 px = ${fmtNum(bg.metersPerPixel * 100, 2)} cm',
-                      style: const TextStyle(fontSize: 12, color: kMuted),
+                      style: TextStyle(fontSize: 12, color: kMuted),
                     ),
                   ]),
                 ),

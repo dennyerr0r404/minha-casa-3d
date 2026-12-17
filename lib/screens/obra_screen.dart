@@ -21,7 +21,7 @@ class ObraScreen extends StatelessWidget {
         child: Scaffold(
           appBar: AppBar(
             title: const Text('Obra'),
-            bottom: const TabBar(
+            bottom: TabBar(
               labelColor: kGreen,
               indicatorColor: kGreen,
               tabs: [
@@ -125,7 +125,7 @@ class _PhaseSection extends StatelessWidget {
                 height: 14,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: photos.isEmpty ? Colors.white : kGreen,
+                  color: photos.isEmpty ? kCard : kGreen,
                   border: Border.all(
                       color: photos.isEmpty ? kLine : kGreen, width: 2),
                 ),
@@ -141,7 +141,7 @@ class _PhaseSection extends StatelessWidget {
                     ? 'sem fotos'
                     : '${photos.length} fotos'
                         '${n360 > 0 ? ' · $n360 em 360°' : ''}',
-                style: const TextStyle(fontSize: 12, color: kMuted),
+                style: TextStyle(fontSize: 12, color: kMuted),
               ),
               IconButton(
                 tooltip: 'Adicionar foto em ${phase.name}',
@@ -153,7 +153,7 @@ class _PhaseSection extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: 24, bottom: 8),
                 child: Text('Última: ${fmtDate(last)}',
-                    style: const TextStyle(fontSize: 12, color: kMuted)),
+                    style: TextStyle(fontSize: 12, color: kMuted)),
               ),
             if (photos.isNotEmpty)
               SizedBox(
@@ -184,14 +184,14 @@ class _PhaseSection extends StatelessWidget {
                                   child: Icon(Icons.broken_image))),
                         ),
                         if (ph.pinned)
-                          const Positioned(
+                          Positioned(
                             right: 4,
                             top: 4,
                             child: CircleAvatar(
                               radius: 11,
                               backgroundColor: kGreen,
                               child: Icon(Icons.place,
-                                  size: 14, color: Colors.white),
+                                  size: 14, color: kOnAccent),
                             ),
                           ),
                       ]),

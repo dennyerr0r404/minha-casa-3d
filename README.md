@@ -1,9 +1,28 @@
-# Metro a Metro — (Flutter)
+# Metro a Metro — app Android (Flutter)
 
 App para medir, fotografar e planejar a casa, da obra à ampliação.
-Versão **0.2.1**. (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
+Versão **0.3.0** (17/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 
-## Novidades da versão 0.2.1
+> **Documentação completa** na pasta [`docs/`](docs/):
+> [manual de uso](docs/manual-de-uso.md) ·
+> [leitura automática da planta](docs/leitura-automatica-da-planta.md) ·
+> [tema escuro](docs/tema-escuro.md) ·
+> [arquitetura e manutenção](docs/arquitetura.md) ·
+> [histórico de versões](CHANGELOG.md)
+
+## Novidades da versão 0.3.0
+
+- **Leitura automática da planta importada**: ao importar a foto ou o PDF da planta, o app lê sozinho, no próprio celular e sem internet:
+  - as **cotas**, para achar a **escala** (cada número é comparado com a linha de cota desenhada; várias cotas que concordam dão a escala, e a linha usada aparece em laranja para você conferir);
+  - os **cômodos** escritos na planta (nome, medidas "3,60 x 4,00" e/ou área "14,40 m²"), já com **área, perímetro e área de paredes calculados**;
+  - a **área construída** do quadro de áreas, para comparar com a soma dos cômodos.
+  
+  Você confere a lista, corrige o que precisar e o app cria tudo de uma vez na camada **Existente**, no lugar onde cada nome está escrito: a planta fica **pronta como base para as próximas reformas** (desenhadas na camada Futuro). Um único **desfazer** tira tudo. Se a planta não tiver cotas legíveis, a calibração com dois pontos continua lá.
+- **Tema escuro**: botão de lua na tela inicial e opção em **Ajustes → Aparência** (Claro, Escuro ou Igual ao celular). Cores conferidas para contraste de leitura; imagens e PDFs compartilhados continuam claros, como no papel.
+- **Guia de primeiros passos** com as duas novidades.
+- **Documentação** nova na pasta `docs/` e histórico de versões em `CHANGELOG.md`.
+
+## Versão 0.2.1
 
 - **Novo nome e ícone**: o app agora se chama **Metro a Metro** (ícone com telhado e trena, também no formato adaptativo do Android).
 - **Gesto de voltar** do celular: sai do modo da tela (mover, desenhar, raio-X), volta para a aba anterior e só fecha o app com dois toques seguidos. Formulários perguntam antes de descartar o que foi preenchido.
@@ -33,12 +52,12 @@ Versão **0.2.1**. (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 
 | Aba | O que faz |
 |---|---|
-| **Início** | Resumo da casa (cômodos, m² existentes e planejados), atalhos, vários projetos e renomear projeto. |
+| **Início** | Resumo da casa (cômodos, m² existentes e planejados), atalhos, vários projetos, renomear projeto, desfazer/refazer, **tema claro/escuro** (botão de lua) e **Ajustes e dados**. |
 | **Planta** | Planta com grade em metros, zoom e arrastar. Camadas **Existente** (linha contínua) e **Futuro** (tracejado laranja), **Fotos** e **Planta importada**. Botão **+ Cômodo** com opção de encaixar à direita ou abaixo de outro cômodo. **Modo mover**: arraste os cômodos, que encaixam de 5 em 5 cm, e as fotos acompanham. **Toque e segure** num ponto para prender uma foto ali. |
 | **Cômodo** | Nome, largura, comprimento, pé-direito e **formato (retangular ou em L)**, com desenho do cômodo. Área, perímetro e paredes calculados na hora. Mostra **de onde veio a medida** e a precisão. Botão **Calculadora de materiais**. Fotos do cômodo. |
 | **Calculadora** | Tinta, piso/revestimento e impermeabilizante, descontando portas e janelas. Parâmetros salvos por cômodo. Envia para a lista de compras. |
 | **3D** | Casa em 3D (botão na Planta e na tela inicial), com camadas, paredes baixas, raio-X e nomes. |
-| **Medir** | **Medir por foto com referência**, **importar planta** (foto, imagem ou PDF) com calibração e **medir na planta importada**. |
+| **Medir** | **Medir por foto com referência**, **importar planta** (foto, imagem ou PDF) com **leitura automática das cotas e dos cômodos** (ou calibração com dois pontos) e **medir na planta importada**. |
 | **Obra** | Três abas: **Fotos** (diário por fase), **Gastos** (real x previsto, notas fiscais) e **Raio-X** (canos, fios e gás). |
 | **Exportar** | Orçamento automático (piso, pintura e rodapé), **lista de compras**, **PDF** (planta, cômodos, orçamento, lista, gastos e raio-X), **backup completo** e **restauração**. |
 
@@ -83,36 +102,49 @@ Se a automação falhar, abra o passo que ficou vermelho, copie a mensagem de er
 
 ```
 lib/
-  main.dart                  App, tema, português e barra de abas
+  main.dart                  App, tema (claro/escuro), português e barra de abas
   models.dart                Projeto, Cômodo (retangular/L, paredes, aberturas), Foto, Fase,
                              Gasto, Raio-X, Lista de compras, Planta importada (com JSON)
   calculator.dart            Calculadora de materiais (tinta, piso, impermeabilizante)
   geometry3d.dart            Câmera e montagem da cena 3D
+  plan_edit.dart             Edição da planta com o dedo (encaixe, redimensionar, duplicar)
+  plan_reader.dart           Leitura da planta: cotas, escala, cômodos e áreas (Dart puro)
+  plan_ocr.dart              Reconhecimento de texto no celular (ML Kit) + imagem em cinza
+  history.dart               Desfazer e refazer
+  trash.dart                 Lixeira de 30 dias
   migration.dart             Atualização automática dos dados de versões antigas
   backup.dart                Backup completo (.zip) e leitura para restaurar
   zip_lite.dart              ZIP simples usado no backup (com CRC)
   pdf_import.dart            Páginas de PDF viram imagem (planta do arquiteto)
-  store.dart                 Salvamento automático, arquivos, backup e restauração
+  store.dart                 Salvamento automático, arquivos, ajustes, backup e restauração
   format.dart                Números, R$ e datas no padrão brasileiro
   pdf_export.dart            PDF da planta, orçamento, lista, gastos e raio-X
-  ui.dart                    Cores e componentes visuais (campo numérico, barra de previsto)
+  theme_choice.dart          Escolha do tema (Claro, Escuro, Igual ao celular)
+  ui.dart                    Paletas clara e escura, tema e componentes visuais
   widgets/
     plan_painter.dart        Desenho da planta (cômodos, portas, janelas, raio-X, fotos)
     room_shape_preview.dart  Desenho pequeno do cômodo
     image_points_view.dart   Toques sobre imagem com zoom (calibração e medição)
     infra_sheet.dart         Detalhes de uma marcação do raio-X
     photo_flow.dart          Fluxo de foto: câmera/galeria → fase → salvar
+    logo.dart                Logo do Metro a Metro
   screens/
     home_screen.dart  plan_screen.dart  room_screen.dart  calc_screen.dart
     shopping_screen.dart  house_3d_screen.dart  measure_screen.dart
-    measure_photo_screen.dart  import_plan_screen.dart  plan_measure_screen.dart
-    obra_screen.dart  expenses_screen.dart  infra_screen.dart
-    photo_detail_screen.dart  export_screen.dart
+    measure_photo_screen.dart  import_plan_screen.dart  plan_review_screen.dart
+    plan_measure_screen.dart  obra_screen.dart  expenses_screen.dart
+    infra_screen.dart  photo_detail_screen.dart  export_screen.dart
+    settings_screen.dart  guide_screen.dart
 test/
   widget_test.dart           Cálculos básicos, JSON e formatação
   calculator_test.dart       Calculadora: áreas, descontos, tinta, piso, impermeabilizante
   backup_test.dart           ZIP, backup completo, restauração e migração da 0.1.0
   geometry_test.dart         Cômodos em L, portas e janelas, 3D e raio-X
+  data_safety_test.dart      Desfazer, lixeira, pontos de restauração e edição com o dedo
+  plan_reader_test.dart      Leitura da planta: cotas, escala, cômodos, áreas e posições
+  theme_test.dart            Tema: escolha, troca de paleta e contraste das cores
+docs/                        Manual de uso e documentação técnica
+CHANGELOG.md                 Histórico de versões
 ```
 
 Os dados ficam em `minha_casa_3d.json` na pasta de documentos do app, e as fotos, notas fiscais e plantas em `fotos/`. As cópias de segurança automáticas ficam em `seguranca/` (as 5 últimas).
@@ -129,3 +161,5 @@ Os dados ficam em `minha_casa_3d.json` na pasta de documentos do app, e as fotos
 | 5 | Exportar **DXF/IFC** | Gerar DXF a partir do contorno dos cômodos |
 | — | Cômodos com formato livre e vários pavimentos | Evoluir `Room` para polígono e adicionar `Floor` |
 | — | Backup automático no Google Drive | Enviar o .zip do backup completo para uma pasta escolhida |
+| — | Ler o texto do **PDF vetorial** direto | Usar a camada de texto do PDF (mais precisa que o reconhecimento na imagem) |
+| — | Achar as **paredes** na imagem da planta | Detectar linhas grossas e montar o contorno de cada cômodo |

@@ -163,7 +163,7 @@ class _MeasurePhotoScreenState extends State<MeasurePhotoScreen> {
                 ),
               ),
               Container(
-                color: Colors.white,
+                color: kCard,
                 padding: const EdgeInsets.all(12),
                 child: SafeArea(
                   top: false,

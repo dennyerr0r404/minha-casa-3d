@@ -48,7 +48,7 @@ class InfraTab extends StatelessWidget {
             ]),
           const SectionTitle('Marcações'),
           if (marks.isEmpty)
-            const Text(
+            Text(
                 'Nenhuma ainda. Toque em "Marcar na planta" e depois nos '
                 'pontos por onde o cano ou fio passa.',
                 style: TextStyle(color: kMuted)),

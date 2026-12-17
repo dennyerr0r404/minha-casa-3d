@@ -7,15 +7,23 @@ import 'package:path_provider/path_provider.dart';
 import '../format.dart';
 import '../models.dart';
 import '../pdf_import.dart';
+import '../plan_ocr.dart';
+import '../plan_reader.dart';
 import '../store.dart';
 import '../ui.dart';
 import '../widgets/image_points_view.dart';
 import '../widgets/photo_flow.dart';
 import 'measure_photo_screen.dart';
 import 'plan_measure_screen.dart';
+import 'plan_review_screen.dart';
 
-/// Importa a planta (foto, imagem ou PDF) e calibra a escala com uma
-/// medida conhecida. Ela vira o fundo da aba Planta e pode ser medida.
+/// Importa a planta (foto, imagem ou PDF). O app lê a planta sozinho:
+/// acha a escala pelas cotas e os cômodos escritos nela (nome, medidas e
+/// área). Você confere a linha de cota usada (ou marca uma medida
+/// conhecida, se a leitura não achar) e os cômodos encontrados. A planta
+/// vira o fundo da aba Planta e os cômodos entram na camada Existente.
+///
+/// Devolve `true` quando cômodos foram criados (para abrir a aba Planta).
 class ImportPlanScreen extends StatefulWidget {
   const ImportPlanScreen({super.key, this.recalibrate = false});
 
@@ -35,6 +43,12 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
   String _sourceName = '';
   int? _page;
   String? _busy;
+
+  /// Resultado da leitura automática (cômodos e escala).
+  PlanReading? _reading;
+
+  /// A escala atual veio das cotas (o usuário ainda não marcou pontos).
+  bool _autoScale = false;
 
   @override
   void initState() {
@@ -65,6 +79,46 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
   void _reset() {
     _pts.clear();
     _len = null;
+    _autoScale = false;
+  }
+
+  /// Lê a planta sozinho: texto (OCR, no próprio celular) e linhas de cota.
+  Future<void> _autoRead() async {
+    if (widget.recalibrate || _file == null || _size == null) return;
+    setState(() => _busy = 'Lendo as cotas e os cômodos da planta...');
+    PlanReading? r;
+    try {
+      r = await readPlanFile(_file!, _size!.width, _size!.height)
+          .timeout(const Duration(seconds: 90));
+    } catch (_) {
+      r = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      _reading = r;
+      final s = r?.scale;
+      if (s != null) {
+        _pts
+          ..clear()
+          ..add(Offset(s.ax, s.ay))
+          ..add(Offset(s.bx, s.by));
+        _len = s.valueM;
+        _autoScale = true;
+      }
+    });
+    final rooms = r?.rooms.where((x) => x.usable).length ?? 0;
+    if (r == null) {
+      showMessage(context,
+          'Não deu para ler a planta sozinho. Marque uma medida conhecida.');
+    } else if (r.scale == null && rooms == 0) {
+      showMessage(context,
+          'Não achei cotas legíveis. Marque uma medida conhecida.');
+    } else if (r.scale == null) {
+      showMessage(context,
+          'Achei $rooms ${rooms == 1 ? 'cômodo' : 'cômodos'}, mas não a escala. '
+          'Marque uma medida conhecida para posicioná-los.');
+    }
   }
 
   Future<void> _pickImage() async {
@@ -81,6 +135,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
         _sourceType = 'imagem';
         _sourceName = x.name;
         _page = null;
+        _reading = null;
         _reset();
       });
     } catch (e) {
@@ -88,6 +143,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
     } finally {
       if (mounted) setState(() => _busy = null);
     }
+    if (mounted && _file != null) await _autoRead();
   }
 
   Future<void> _pickPdf() async {
@@ -132,7 +188,12 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
         _sourceType = 'pdf';
         _sourceName = x!.name;
         _page = chosen!.index + 1;
+        _reading = null;
         _reset();
+      });
+      // Lê a planta depois de sair do bloco de "ocupado" abaixo.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _autoRead();
       });
     } catch (e) {
       if (mounted) {
@@ -188,7 +249,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
 
   Future<void> _onTap(Offset p) async {
     setState(() {
-      if (_pts.length >= 2) _reset();
+      if (_pts.length >= 2 || _autoScale) _reset();
       _pts.add(p);
     });
     if (_pts.length == 2) {
@@ -212,7 +273,10 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       showMessage(context, 'Os dois pontos estão muito perto. Marque de novo.');
       return;
     }
-    final mpp = _len! / px;
+    // Pelas cotas, usa a escala em que mais cotas concordam (mediana).
+    final mpp = _autoScale && _reading?.scale != null
+        ? _reading!.scale!.metersPerPixel
+        : _len! / px;
     final current = store.current.background;
 
     if (widget.recalibrate && current != null) {
@@ -221,6 +285,21 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       showMessage(context, 'Escala recalibrada. As medidas foram recalculadas.');
       Navigator.pop(context);
       return;
+    }
+
+    // Cômodos achados na planta: confere antes de criar.
+    List<Room>? rooms;
+    final reading = _reading;
+    if (reading != null && reading.rooms.isNotEmpty) {
+      rooms = await Navigator.push<List<Room>>(
+          context,
+          MaterialPageRoute<List<Room>>(
+              builder: (_) => PlanReviewScreen(
+                  reading: reading,
+                  metersPerPixel: mpp,
+                  scaleFromCotas: _autoScale)));
+      // Voltou sem escolher: continua na calibração.
+      if (!mounted || rooms == null) return;
     }
 
     setState(() => _busy = 'Salvando a planta...');
@@ -235,9 +314,22 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
         sourceName: _sourceName,
         page: _page,
       );
+      if (rooms != null && rooms.isNotEmpty) {
+        store.current.rooms.addAll(rooms);
+      }
+      // Planta e cômodos numa só alteração: um "desfazer" tira tudo.
       store.changed();
       // A planta anterior fica até a limpeza automática (para o desfazer).
       if (!mounted) return;
+      if (rooms != null && rooms.isNotEmpty) {
+        final area = rooms.fold(0.0, (s, r) => s + r.area);
+        showMessage(
+            context,
+            'Planta pronta: ${rooms.length} ${rooms.length == 1 ? 'cômodo' : 'cômodos'}, '
+            '${fmtNum(area, 1)} m² na camada Existente.');
+        Navigator.pop(context, true);
+        return;
+      }
       showMessage(context,
           'Planta salva no projeto. Toque em dois pontos para medir qualquer distância.');
       Navigator.pushReplacement(
@@ -262,6 +354,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
 
   Widget _buildPage(BuildContext context) {
     final ready = _file != null && _pts.length == 2 && _len != null;
+    final found = _reading?.rooms.length ?? 0;
     final bgWidth =
         ready ? _size!.width * _len! / (_pts[1] - _pts[0]).distance : null;
     final title = widget.recalibrate ? 'Recalibrar escala' : 'Importar planta';
@@ -279,8 +372,10 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       body = ListView(padding: const EdgeInsets.all(16), children: [
         const TipBox(
             'escolha uma foto da planta impressa, uma imagem ou o PDF do '
-            'arquiteto. Depois toque nas duas pontas de uma medida conhecida '
-            '(de preferência a parede mais comprida) para calibrar a escala.',
+            'arquiteto. O app lê sozinho as cotas (para achar a escala) e os '
+            'cômodos com suas medidas e áreas, e calcula tudo. Você só confere. '
+            'Se a planta não tiver cotas legíveis, toque nas duas pontas de '
+            'uma medida conhecida.',
             title: 'Como funciona'),
         const SizedBox(height: 16),
         FilledButton.icon(
@@ -295,7 +390,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
           label: const Text('Arquivo PDF'),
         ),
         const SizedBox(height: 12),
-        const Text(
+        Text(
           'Dica para foto: fotografe a folha bem de frente, sem inclinar, para '
           'a escala ficar igual na folha toda. DXF (AutoCAD) fica para uma '
           'próxima versão.',
@@ -304,13 +399,17 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       ]);
     } else {
       body = Column(children: [
-        StepBanner(_pts.length < 2
-            ? 'Toque nas duas pontas de uma medida que você sabe. '
-                'Use dois dedos para dar zoom.'
-            : ready
-                ? 'Escala calibrada: a planta inteira tem '
-                    '${fmtNum(bgWidth!, 1)} m de largura. Confira e salve.'
-                : 'Informe a medida.'),
+        StepBanner(_autoScale && ready
+            ? 'Escala achada pela cota de ${fmtNum(_len!)} m '
+                '(${_reading!.scale!.agreeing} de ${_reading!.scale!.measured} cotas concordam). '
+                'Confira a linha laranja. Se estiver errada, toque em dois pontos para refazer.'
+            : _pts.length < 2
+                ? 'Toque nas duas pontas de uma medida que você sabe. '
+                    'Use dois dedos para dar zoom.'
+                : ready
+                    ? 'Escala calibrada: a planta inteira tem '
+                        '${fmtNum(bgWidth!, 1)} m de largura. Confira e salve.'
+                    : 'Informe a medida.'),
         Expanded(
           child: Container(
             color: Colors.white,
@@ -326,7 +425,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
           ),
         ),
         Container(
-          color: Colors.white,
+          color: kCard,
           padding: const EdgeInsets.all(12),
           child: SafeArea(
             top: false,
@@ -335,6 +434,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
                 TextButton(
                     onPressed: () => setState(() {
                           _file = null;
+                          _reading = null;
                           _reset();
                         }),
                     child: const Text('Outro arquivo')),
@@ -343,7 +443,9 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
                 onPressed: ready ? _save : null,
                 child: Text(widget.recalibrate
                     ? 'Salvar escala'
-                    : 'Salvar e medir'),
+                    : found > 0
+                        ? 'Conferir $found ${found == 1 ? 'cômodo' : 'cômodos'}'
+                        : 'Salvar e medir'),
               ),
             ]),
           ),

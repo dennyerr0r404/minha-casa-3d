@@ -28,9 +28,18 @@ class HomeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Metro a Metro'),
+        title: const FittedBox(
+            fit: BoxFit.scaleDown, child: Text('Metro a Metro')),
         actions: [
           ...undoRedoActions(context),
+          IconButton(
+            tooltip: isDarkTheme ? 'Usar tema claro' : 'Usar tema escuro',
+            icon: Icon(isDarkTheme
+                ? Icons.light_mode_outlined
+                : Icons.dark_mode_outlined),
+            onPressed: () => store.setThemeChoice(
+                isDarkTheme ? ThemeChoice.claro : ThemeChoice.escuro),
+          ),
           IconButton(
             tooltip: 'Meus projetos',
             icon: const Icon(Icons.folder_open),
@@ -205,7 +214,7 @@ class HomeScreen extends StatelessWidget {
                       children: [
                         Text(
                             'Última foto · ${fmtDate(lastPhoto.takenAt)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 12, color: kMuted)),
                         Text(
                           p.phaseById(lastPhoto.phaseId)?.name ?? 'Sem fase',
@@ -316,10 +325,10 @@ class _Quick extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-        color: Colors.white,
+        color: kCard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: kLine),
+          side: BorderSide(color: kLine),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -337,7 +346,7 @@ class _Quick extends StatelessWidget {
                     Text(title,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(subtitle,
-                        style: const TextStyle(fontSize: 12, color: kMuted)),
+                        style: TextStyle(fontSize: 12, color: kMuted)),
                   ],
                 ),
               ],

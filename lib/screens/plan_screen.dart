@@ -424,15 +424,19 @@ class _PlanScreenState extends State<PlanScreen> {
       final h = (b.height * kPpm * s).ceilToDouble() + header + footer;
       final rec = ui.PictureRecorder();
       final c = Canvas(rec);
+      // A imagem compartilhada sai sempre clara, como no papel.
+      final themePalette = palette;
+      usePalette(kLightPalette);
+      try {
       c.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = Colors.white);
 
       void text(String t, Offset at, double size,
-          {Color color = kInk, FontWeight weight = FontWeight.w400}) {
+          {Color? color, FontWeight weight = FontWeight.w400}) {
         final tp = TextPainter(
           text: TextSpan(
               text: t,
               style: TextStyle(
-                  color: color, fontSize: size, fontWeight: weight)),
+                  color: color ?? kInk, fontSize: size, fontWeight: weight)),
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: w - 48);
         tp.paint(c, at);
@@ -475,6 +479,9 @@ class _PlanScreenState extends State<PlanScreen> {
       text('1 m', Offset(32 + kPpm * s, y - 14), 22);
       text('Feito com o Metro a Metro', Offset(w - 330, y - 14), 22,
           color: kMuted);
+      } finally {
+        usePalette(themePalette);
+      }
 
       final img = await rec.endRecording().toImage(w.toInt(), h.toInt());
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
@@ -785,7 +792,7 @@ class _PlanScreenState extends State<PlanScreen> {
       ),
       body: Column(children: [
         Container(
-          color: Colors.white,
+          color: kCard,
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
           child: Wrap(spacing: 8, runSpacing: 4, children: [
             FilterChip(
@@ -859,7 +866,7 @@ class _PlanScreenState extends State<PlanScreen> {
                           'Perto de uma parede, o ponto gruda nela.'
                       : '${_draft.length} ${_draft.length == 1 ? 'ponto' : 'pontos'} · '
                           '${fmtNum(InfraMark(id: '', kind: _drawKind, points: _draft).lengthM, 2)} m',
-                  style: const TextStyle(color: kGreenDark),
+                  style: TextStyle(color: kGreenDark),
                 ),
                 Row(children: [
                   TextButton.icon(
@@ -894,7 +901,7 @@ class _PlanScreenState extends State<PlanScreen> {
                           'Encaixa a cada 5 cm e nas paredes vizinhas.'
                       : '${sel.name}: ${fmtNum(sel.width, 2)} × ${fmtNum(sel.length, 2)} m'
                           ' · ${fmtNum(sel.area, 1)} m²',
-                  style: const TextStyle(color: kGreenDark),
+                  style: TextStyle(color: kGreenDark),
                 ),
                 if (sel != null)
                   Row(children: [
@@ -925,7 +932,7 @@ class _PlanScreenState extends State<PlanScreen> {
                   ? 'Arraste o dedo de um canto ao outro do cômodo. '
                       'As paredes grudam nas dos cômodos vizinhos.'
                   : '${fmtNum(_roomDrawBox!.w, 2)} × ${fmtNum(_roomDrawBox!.l, 2)} m',
-              style: const TextStyle(color: kGreenDark),
+              style: TextStyle(color: kGreenDark),
             ),
           ),
         Expanded(
@@ -958,7 +965,7 @@ class _PlanScreenState extends State<PlanScreen> {
           }),
         ),
         Container(
-          color: Colors.white,
+          color: kCard,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: Row(children: [
             Expanded(
@@ -969,13 +976,13 @@ class _PlanScreenState extends State<PlanScreen> {
             ),
             Text(
               'Futuro: ${fmtNum(p.areaOf(Layer.futuro), 1)} m²',
-              style: const TextStyle(
+              style: TextStyle(
                   fontWeight: FontWeight.w600, color: kOrange),
             ),
           ]),
         ),
         if (p.rooms.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
               'Toque em "+ Cômodo" para começar. Toque e segure na planta '
@@ -1020,7 +1027,7 @@ class _EditOverlayPainter extends CustomPainter {
     if (r != null) {
       final rect =
           Rect.fromLTWH(r.x * kPpm, r.y * kPpm, r.width * kPpm, r.length * kPpm);
-      final fill = Paint()..color = Colors.white;
+      final fill = Paint()..color = kCard;
       final ring = Paint()
         ..color = kGreen
         ..style = PaintingStyle.stroke
@@ -1057,7 +1064,7 @@ class _EditOverlayPainter extends CustomPainter {
               color: kGreenDark,
               fontSize: 14 * k,
               fontWeight: FontWeight.w700,
-              backgroundColor: Colors.white),
+              backgroundColor: kCard),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -1214,7 +1221,7 @@ class _NewRoomDialogState extends State<_NewRoomDialog> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: Colors.red)),
+              Text(_error!, style: TextStyle(color: kDanger)),
             ],
           ],
         ),

@@ -22,7 +22,7 @@ class MeasureScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
+          Text(
             'Combine as formas: comece pela planta ou pelos cômodos e depois '
             'corrija as paredes principais com a medida mais precisa que tiver.',
             style: TextStyle(color: kMuted, height: 1.4),
@@ -46,10 +46,16 @@ class MeasureScreen extends StatelessWidget {
           _ModeCard(
             icon: Icons.upload_file,
             title: 'Importar planta pronta',
-            subtitle: 'Foto, imagem ou PDF da planta, com a escala calibrada '
-                'por uma medida conhecida.',
+            subtitle: 'Foto, imagem ou PDF. O app lê as cotas e os cômodos '
+                'sozinho, calcula tudo e você só confere.',
             status: _Status.pronto,
-            onTap: () => push(const ImportPlanScreen()),
+            onTap: () async {
+              final done = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute<bool>(
+                      builder: (_) => const ImportPlanScreen()));
+              if (done == true) onGoTab(1);
+            },
           ),
           _ModeCard(
             icon: Icons.straighten,
@@ -128,15 +134,15 @@ class _ModeCard extends StatelessWidget {
     final (label, fg, bg) = switch (status) {
       _Status.pronto => ('Disponível', kGreenDark, kGreenSoft),
       _Status.parcial => ('Em parte', kOrangeDark, kOrangeSoft),
-      _Status.proxima => ('Em breve', kMuted, const Color(0xFFEEF1ED)),
+      _Status.proxima => ('Em breve', kMuted, palette.chip),
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: Colors.white,
+        color: kCard,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: kLine)),
+            side: BorderSide(color: kLine)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: onTap,
@@ -169,7 +175,7 @@ class _ModeCard extends StatelessWidget {
                     ]),
                     const SizedBox(height: 4),
                     Text(subtitle,
-                        style: const TextStyle(color: kMuted, height: 1.35)),
+                        style: TextStyle(color: kMuted, height: 1.35)),
                   ],
                 ),
               ),
