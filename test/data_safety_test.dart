@@ -12,7 +12,7 @@ Room room(String id, double x, double y, double w, double l) =>
 void main() {
   group('Desfazer e refazer', () {
     test('desfaz e refaz na ordem certa', () {
-      final h = UndoHistory()..reset('a');
+      final h = ProjectHistory()..reset('a');
       expect(h.record('b'), isTrue);
       expect(h.record('b'), isFalse);
       h.record('c');
@@ -25,13 +25,13 @@ void main() {
     });
 
     test('alteração pendente é registrada antes de desfazer', () {
-      final h = UndoHistory()..reset('a');
+      final h = ProjectHistory()..reset('a');
       expect(h.undo('b'), 'a');
       expect(h.redo('a'), 'b');
     });
 
     test('alteração nova apaga o refazer', () {
-      final h = UndoHistory()..reset('a');
+      final h = ProjectHistory()..reset('a');
       h.record('b');
       h.undo('b');
       h.record('x');
@@ -40,7 +40,7 @@ void main() {
     });
 
     test('guarda no máximo o limite de passos', () {
-      final h = UndoHistory(limit: 3)..reset('0');
+      final h = ProjectHistory(limit: 3)..reset('0');
       for (var i = 1; i <= 10; i++) {
         h.record('$i');
       }

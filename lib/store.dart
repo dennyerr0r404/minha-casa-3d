@@ -39,7 +39,7 @@ class AppStore extends ChangeNotifier {
   Timer? _timer;
   Timer? _histTimer;
   bool _histPending = false;
-  final UndoHistory _history = UndoHistory();
+  final ProjectHistory _history = ProjectHistory();
   Future<void> _writing = Future.value();
 
   static const _fileName = 'minha_casa_3d.json';

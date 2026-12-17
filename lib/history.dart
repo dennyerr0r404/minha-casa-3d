@@ -5,8 +5,8 @@
 /// se desfazer. Alterações seguidas (arrastar um cômodo, digitar uma
 /// medida) viram um passo só, porque o [AppStore] só registra depois de
 /// uma pequena pausa.
-class UndoHistory {
-  UndoHistory({this.limit = 40});
+class ProjectHistory {
+  ProjectHistory({this.limit = 40});
 
   /// Quantos passos guardar para trás.
   final int limit;
