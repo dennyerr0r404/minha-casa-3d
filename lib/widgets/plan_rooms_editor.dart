@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../format.dart';
+import '../models.dart';
 import '../plan_reader.dart';
 import '../plan_review.dart';
 
@@ -31,6 +32,9 @@ const kRoomColors = [
   Color(0xFF6A4FC8),
 ];
 
+/// Amarelo de "medida duvidosa" na conferência.
+const kDoubtYellow = Color(0xFFF2C200);
+
 Color roomColor(int i) => kRoomColors[i % kRoomColors.length];
 
 /// Planta importada com os cômodos destacados por cor. Permite
@@ -47,6 +51,7 @@ class PlanRoomsEditor extends StatefulWidget {
     required this.onSelect,
     required this.onRectChanged,
     required this.onDrawn,
+    this.fill = 0.18,
   });
 
   final File file;
@@ -63,6 +68,10 @@ class PlanRoomsEditor extends StatefulWidget {
 
   /// Terminou de desenhar um cômodo novo.
   final ValueChanged<PxRect> onDrawn;
+
+  /// Quanto a planta gerada cobre a imagem (0 = só contornos, 1 = cômodos
+  /// pintados por cima).
+  final double fill;
 
   @override
   State<PlanRoomsEditor> createState() => _PlanRoomsEditorState();
@@ -270,6 +279,7 @@ class _PlanRoomsEditorState extends State<PlanRoomsEditor> {
                   k: 1 / _zoom,
                   mpp: widget.metersPerPixel,
                   showHandles: widget.mode == EditorMode.ajustar,
+                  fill: widget.fill,
                   drawing: _drawStart == null || _drawEnd == null
                       ? null
                       : PxRect.fromPoints(_drawStart!.dx, _drawStart!.dy,
@@ -294,7 +304,10 @@ class _RoomsPainter extends CustomPainter {
     required this.mpp,
     required this.showHandles,
     required this.drawing,
+    required this.fill,
   });
+
+  final double fill;
 
   final List<ReviewRoom> rooms;
   final int? selected;
@@ -356,18 +369,58 @@ class _RoomsPainter extends CustomPainter {
         continue;
       }
       final s = _screen(r);
-      canvas.drawRect(
-          s,
-          Paint()
-            ..color = color.withValues(
-                alpha: faded ? 0.06 : (sel ? 0.32 : 0.18)));
-      canvas.drawRect(
-          s,
+      // Medida duvidosa (escrita x desenho além de 5%): amarelo.
+      final doubt = !faded && room.diverges(mpp);
+      final edge = doubt ? kDoubtYellow : color;
+      final a = faded ? 0.06 : (fill + (sel ? 0.14 : 0)).clamp(0.0, 1.0);
+      // Recorte em L: o canto que não é do cômodo fica sem pintar.
+      final sh = room.shape;
+      Rect? cutRect;
+      if (sh != null && sh.cut != CutCorner.none && mpp > 0) {
+        final cw = sh.cutWidth / mpp * scale, cl = sh.cutLength / mpp * scale;
+        final right = sh.cut == CutCorner.topRight ||
+            sh.cut == CutCorner.bottomRight;
+        final bottom = sh.cut == CutCorner.bottomLeft ||
+            sh.cut == CutCorner.bottomRight;
+        cutRect = Rect.fromLTWH(right ? s.right - cw : s.left,
+            bottom ? s.bottom - cl : s.top, cw, cl);
+      }
+      final shapePath = Path()..addRect(s);
+      final outline = cutRect == null
+          ? shapePath
+          : Path.combine(
+              PathOperation.difference, shapePath, Path()..addRect(cutRect));
+      canvas.drawPath(outline, Paint()..color = color.withValues(alpha: a));
+      canvas.drawPath(
+          outline,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = (sel ? 3.5 : 2) * k
-            ..color = color.withValues(alpha: faded ? 0.35 : 1));
-      _label(canvas, s.center, text, color);
+            ..strokeWidth = (sel || doubt ? 3.5 : 2) * k
+            ..color = edge.withValues(alpha: faded ? 0.35 : 1));
+      // Portas (verde) e janelas (azul) nas paredes.
+      if (sh != null && mpp > 0) {
+        for (final o in sh.openings) {
+          final a0 = o.offset / mpp * scale, a1 = (o.offset + o.width) / mpp * scale;
+          final (p0, p1) = switch (o.side) {
+            WallSide.top => (Offset(s.left + a0, s.top), Offset(s.left + a1, s.top)),
+            WallSide.bottom =>
+              (Offset(s.left + a0, s.bottom), Offset(s.left + a1, s.bottom)),
+            WallSide.left => (Offset(s.left, s.top + a0), Offset(s.left, s.top + a1)),
+            _ => (Offset(s.right, s.top + a0), Offset(s.right, s.top + a1)),
+          };
+          canvas.drawLine(
+              p0,
+              p1,
+              Paint()
+                ..strokeWidth = 6 * k
+                ..strokeCap = StrokeCap.round
+                ..color = o.kind == OpeningKind.porta
+                    ? const Color(0xFF2E9E4F)
+                    : const Color(0xFF2F7DE1));
+        }
+      }
+      _label(canvas, s.center, doubt ? '$text\n⚠ conferir' : text,
+          doubt ? const Color(0xFF8A6A00) : color);
       if (sel && showHandles) {
         for (final c in [s.topLeft, s.topRight, s.bottomRight, s.bottomLeft]) {
           canvas.drawCircle(c, 11 * k, Paint()..color = Colors.white);

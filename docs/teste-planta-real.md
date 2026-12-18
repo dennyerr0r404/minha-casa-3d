@@ -107,3 +107,14 @@ Planta de casa de 3 quartos (Quarto, Suíte, Quarto, 2 banhos, Cozinha, Salão, 
 Também testado com o texto como o ML Kit costuma devolver (acentos, "S UITE" separado, sem os números em pé): mesma escala.
 
 **Limites**: áreas externas sem paredes (piso quadriculado) não ganham contorno sozinhas; cômodo em L vira o retângulo de fora; o banheiro de cima saiu 0,30 m mais largo (o contorno passou pela divisória do box).
+
+
+## Terceiro teste: paredes, portas, janelas e foto de lado (18/12/2026, versão 0.5.0)
+
+**Por que a 0.4.1 ainda falhava no celular**: o APK é gerado com o otimizador do Android (R8), que tirava partes do leitor de texto carregadas só na hora de ler. A leitura parava antes de começar. Na 0.5.0 o otimizador está desligado e a tela mostra o erro real, se houver.
+
+**Planta do usuário** (imagem original): escala pelas medidas de 7 cômodos; Quarto em L (recorte do corredor 1,13 x 0,99 m) e Salão em L em volta da cozinha (3,48 x 2,80 m); janelas nas paredes externas (Quarto 1,48 m, Suíte 1,48 m, Salão 2,00 e 2,04 m, banheiros ~0,95 m); portas com folha (cozinha, banheiros, Quarto, Salão).
+
+**Foto de lado** (câmera simulada de verdade, inclinada 15 a 40 graus, sobre mesa escura e com luz desigual): folha achada a menos de 5 px dos cantos; proporção da folha endireitada 0,703 / 0,700 / 0,714 (real 0,703). Na foto mais inclinada a leitura deu Salão 7,52 x 5,51 e cozinha 3,28 x 3,30. Em outra, a escala saiu 7% grande: o índice de confiança e o amarelo da conferência mostram isso.
+
+**Limites**: porta na parede do recorte do L não é lida; desenho de cômodo continua em retângulo; a leitura do ML Kit no celular pode diferir do leitor usado nestes testes.

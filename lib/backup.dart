@@ -10,7 +10,7 @@ import 'zip_lite.dart';
 
 const kBackupFormat = 'minha-casa-3d-backup';
 const kBackupFormatVersion = 1;
-const kAppVersion = '0.4.1';
+const kAppVersion = '0.5.0';
 
 class BackupException implements Exception {
   const BackupException(this.message);

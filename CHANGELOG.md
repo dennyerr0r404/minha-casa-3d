@@ -4,6 +4,31 @@ O número da versão segue `maior.menor.correção`. O número depois do `+` no
 `pubspec.yaml` (por exemplo `0.3.0+4`) é o código de versão do Android, que
 sobe a cada APK publicado.
 
+## 0.5.0 (18/12/2026)
+
+### Corrigido
+- **Importar planta no celular**: o otimizador do Android (R8) tirava do APK partes do leitor de texto (ML Kit) e a leitura falhava logo no início ("Não deu para ler a planta sozinho"). O encolhimento de código foi desligado no build e as classes do ML Kit ficam protegidas. Se algo ainda falhar, a tela mostra o erro real (etapa e mensagem).
+- Imagem pequena (menos de 1800 px) é ampliada antes da leitura; se o leitor ler pouco, tenta de novo com uma cópia em PNG e, por fim, com a luz e as sombras corrigidas.
+- Números com letra no lugar de algarismo ("1O6.41" -> 106,41; "l.40" -> 1,40).
+- Dois cômodos com o mesmo nome e sem área escrita (dois "QUARTO") não são mais tratados como cópia de detalhe.
+
+### Novo: leitura completa da planta por imagem
+- **Preparo da imagem**: aviso, com o motivo, quando a foto está escura, lavada (pouco contraste) ou borrada; **foto tirada de lado é endireitada** (o app acha a folha e corrige a perspectiva, inclusive a proporção real da folha).
+- **Paredes de cada cômodo**: formato em **L** (canto recortado) e **portas e janelas** em cada parede, com largura e posição. Porta = vão com a folha desenhada; janela = vão com vidro ou trecho de parede mais claro. A mesma porta lida nos dois cômodos fica uma só.
+- Os cômodos criados já levam o L, as portas e as janelas: aparecem na planta, no 3D (pé-direito 2,70 m, editável) e descontam área na calculadora.
+- **Conferência**: tolerância de 5% entre a medida escrita e o desenho; cômodo duvidoso fica **amarelo**, com os dois valores e os botões "Usar o desenho" e "Corrigir"; nada duvidoso é salvo sem aviso. **Índice de confiança** da leitura (ex.: 92%). Controle de **transparência** da planta gerada sobre a imagem; portas (verde) e janelas (azul) desenhadas nas paredes.
+- Tudo no celular, grátis e sem internet (ML Kit + análise da imagem em Dart, sem biblioteca nova: o APK não cresce).
+
+### Testado
+- Planta do usuário (720 x 1024): escala certa, Quarto 3,60 x 4,00 em L (recorte do corredor 1,13 x 0,99), Salão em L em volta da cozinha, janelas nas paredes externas (1,48 m, 2,00 m, 2,04 m...) e portas com folha.
+- A mesma planta fotografada de lado por uma câmera simulada (inclinações de 15 a 40 graus): folha achada, proporção corrigida (0,700 a 0,714 para 0,703 real).
+- 137 testes automáticos; 200 leituras com texto embaralhado sem nenhum erro.
+
+### Pendente
+- Porta ou janela na parede do recorte do L (só nas 4 paredes principais).
+- Desenhar cômodo em polígono livre (continua retângulo; o L sai da leitura ou da edição do cômodo).
+- Paredes inclinadas ou curvas.
+
 ## 0.4.1 (18/12/2026)
 
 ### Corrigido

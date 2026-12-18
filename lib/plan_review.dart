@@ -2,9 +2,10 @@ import 'dart:math' as math;
 
 import 'models.dart';
 import 'plan_reader.dart';
+import 'plan_walls.dart';
 
 /// Diferença de área (imagem x texto) a partir da qual o app avisa.
-const double kAreaWarnRatio = 0.15;
+const double kAreaWarnRatio = 0.05;
 
 /// Diferença de escala (dois pontos x cotas) a partir da qual o app avisa.
 const double kScaleWarnRatio = 0.08;
@@ -57,6 +58,10 @@ class ReviewRoom {
 
   /// Contorno na imagem (pixels da imagem original).
   PxRect? rect;
+
+  /// Paredes lidas no desenho: recorte em L, portas e janelas (medidas no
+  /// contorno [rect] da leitura).
+  RoomShape? shape;
 
   /// Onde o nome está escrito (pixels), para posicionar sem contorno.
   final double? labelX, labelY;
@@ -155,6 +160,37 @@ class ReviewRoom {
       x = (labelX ?? 0) * mpp - w / 2;
       y = (labelY ?? 0) * mpp - l / 2;
     }
+    // Paredes lidas: proporcionais ao tamanho final do cômodo (os lados
+    // escritos ou corrigidos podem diferir um pouco do desenho).
+    final sh = shape;
+    var cut = CutCorner.none;
+    var cutW = 1.0, cutL = 1.0;
+    final openings = <OpeningSpec>[];
+    if (sh != null && r != null && r.width > 0 && r.height > 0) {
+      final fx = w / (r.width * mpp), fy = l / (r.height * mpp);
+      if (sh.cut != CutCorner.none) {
+        final cw = sh.cutWidth * fx, cl = sh.cutLength * fy;
+        if (cw > 0.2 && cl > 0.2 && cw < w - 0.2 && cl < l - 0.2) {
+          cut = sh.cut;
+          cutW = _cm(cw);
+          cutL = _cm(cl);
+        }
+      }
+      for (final o in sh.openings) {
+        final horizontal = o.side == WallSide.top || o.side == WallSide.bottom;
+        final f = horizontal ? fx : fy;
+        final kind = o.kind;
+        final (_, defH) = kind.defaultSize;
+        openings.add(OpeningSpec(
+          id: '$id-${openings.length}',
+          kind: kind,
+          width: _cm(o.width * f),
+          height: defH,
+          wall: o.side,
+          offset: _cm(o.offset * f),
+        ));
+      }
+    }
     return Room(
       id: id,
       name: name.trim().isEmpty ? 'Cômodo' : name.trim(),
@@ -164,6 +200,10 @@ class ReviewRoom {
       length: _cm(l),
       layer: Layer.existente,
       source: MeasureSource.planta,
+      cut: cut,
+      cutWidth: cutW,
+      cutLength: cutL,
+      openings: openings,
     );
   }
 }
@@ -214,3 +254,89 @@ List<ReviewRoom> reviewRoomsFrom(List<FoundRoom> found, List<PxRect?> rects) => 
 /// dá a própria escala usada).
 double? scaleFromAreas(List<(double?, PxRect?)> rooms, {int minRooms = 3}) =>
     scaleFromAreasCount(rooms, minRooms: minRooms).$1;
+
+
+/// A mesma porta (ou janela) aparece nos dois cômodos que ela liga: fica
+/// uma só, a do cômodo onde ela foi lida como porta (com a folha
+/// desenhada). Posições comparadas na imagem, com folga de 30 cm.
+void dedupeOpenings(List<ReviewRoom> rooms, double mpp) {
+  if (mpp <= 0) return;
+  final tol = 0.3 / mpp;
+  // (cômodo, abertura, centro x, centro y, deitada?)
+  final all = <(ReviewRoom, FoundOpening, double, double, bool)>[];
+  for (final r in rooms) {
+    final rc = r.rect, sh = r.shape;
+    if (rc == null || sh == null) continue;
+    for (final o in sh.openings) {
+      final mid = (o.offset + o.width / 2) / mpp;
+      final (cx, cy, h) = switch (o.side) {
+        WallSide.top => (rc.left + mid, rc.top, true),
+        WallSide.bottom => (rc.left + mid, rc.bottom, true),
+        WallSide.left => (rc.left, rc.top + mid, false),
+        _ => (rc.right, rc.top + mid, false),
+      };
+      all.add((r, o, cx, cy, h));
+    }
+  }
+  final drop = <FoundOpening>{};
+  for (var i = 0; i < all.length; i++) {
+    for (var j = i + 1; j < all.length; j++) {
+      final a = all[i], b = all[j];
+      if (identical(a.$1, b.$1) || a.$5 != b.$5) continue;
+      if (drop.contains(a.$2) || drop.contains(b.$2)) continue;
+      // Paredes opostas da mesma parede: perto no sentido da parede e
+      // separadas no máximo pela espessura (até 40 cm).
+      final along = a.$5 ? (a.$3 - b.$3).abs() : (a.$4 - b.$4).abs();
+      final across = a.$5 ? (a.$4 - b.$4).abs() : (a.$3 - b.$3).abs();
+      if (along > tol || across > 0.4 / mpp) continue;
+      // Fica a porta; entre iguais, a primeira.
+      final keepB = b.$2.kind == OpeningKind.porta &&
+          a.$2.kind != OpeningKind.porta;
+      drop.add(keepB ? a.$2 : b.$2);
+    }
+  }
+  if (drop.isEmpty) return;
+  for (final r in rooms) {
+    final sh = r.shape;
+    if (sh == null) continue;
+    r.shape = RoomShape(
+      cut: sh.cut,
+      cutWidth: sh.cutWidth,
+      cutLength: sh.cutLength,
+      openings: [for (final o in sh.openings) if (!drop.contains(o)) o],
+    );
+  }
+}
+
+
+/// Nota (0 a 1) da escala usada: cotas confirmadas valem mais quanto mais
+/// cotas concordam; a escala pelas medidas/áreas dos cômodos, pelo número de
+/// cômodos que concordam; a marcada à mão pelo usuário vale 0,7.
+double scaleScoreFor(PlanReading? rd, {required bool fromCotas,
+    required bool fromAreas}) {
+  if (fromCotas && rd?.scale != null) {
+    return math.min(1.0, 0.5 + rd!.scale!.agreeing * 0.125);
+  }
+  if (fromAreas && rd?.areaScale != null) {
+    return math.min(1.0, 0.4 + rd!.areaScale!.agreeing * 0.12);
+  }
+  return 0.7;
+}
+
+/// Índice de confiança da leitura (0 a 100): a escala, os cômodos
+/// conferidos (contorno achado e medida escrita batendo com o desenho, até
+/// 5%) e a qualidade da imagem. Cômodo com medida duvidosa pesa contra.
+int readingConfidence({
+  required double scaleScore,
+  required int rooms,
+  required int checked,
+  required int doubtful,
+  double imageScore = 0.85,
+}) {
+  if (rooms <= 0) return 0;
+  final roomScore = ((checked - doubtful * 0.5) / rooms).clamp(0.0, 1.0);
+  final v = scaleScore.clamp(0.0, 1.0) * 0.35 +
+      roomScore * 0.45 +
+      imageScore.clamp(0.0, 1.0) * 0.2;
+  return (v * 100).round().clamp(0, 100);
+}

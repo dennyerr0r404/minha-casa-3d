@@ -178,6 +178,16 @@ class PlanReading {
 // Texto: números, áreas, medidas e nomes de cômodos
 // ---------------------------------------------------------------------------
 
+/// Corrige letras lidas no lugar de algarismos dentro de números
+/// ("1O6.41" -> "106.41", "43.5Om2" -> "43.50m2", "l.40" -> "1.40").
+String fixDigits(String text) => text
+    .replaceAllMapped(RegExp(r'(?<=[0-9][.,]?)[Oo](?=[0-9.,]|[mM]|\s|$)'),
+        (_) => '0')
+    .replaceAllMapped(RegExp(r'(?<=^|[\s=:])[Oo](?=[.,][0-9])'), (_) => '0')
+    .replaceAllMapped(RegExp(r'(?<=^|[\s=:])[lI](?=[.,]?[0-9])'), (_) => '1')
+    .replaceAllMapped(RegExp(r'(?<=[0-9][.,]?)[lI](?=[0-9]|[mM]|\s|$)'),
+        (_) => '1');
+
 /// Tira acentos e deixa minúsculo, para comparar nomes.
 String normalize(String s) {
   const from = 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ';
@@ -203,6 +213,7 @@ final _measureRe = RegExp(
 /// Lê uma cota: "3,60", "3.60", "3,60 m", "360" ou "360 cm" viram 3,60 m.
 /// Devolve `null` para textos que não são só uma medida.
 double? parseMeasure(String text) {
+  text = fixDigits(text);
   final t = text.replaceAll(' ', ' ').trim();
   final m = _measureRe.firstMatch(t);
   if (m == null) return null;
@@ -229,6 +240,7 @@ final _areaPrefixRe = RegExp(
 
 /// Lê uma área: "14,40 m²", "14.4m2", "A = 14,40", "Área: 14,40 m²".
 double? parseArea(String text) {
+  text = fixDigits(text);
   final n = normalize(text);
   final m = _areaRe.firstMatch(n) ?? _areaPrefixRe.firstMatch(n);
   if (m == null) return null;
@@ -247,6 +259,7 @@ final _looseAreaRe = RegExp(r'(?:^|\s)(\d{1,3}[.,]\d{2})\s*m\s*$');
 /// às vezes some na leitura. Só para o texto junto do nome do cômodo
 /// (perto de um nome, número com duas casas e "m" no fim é a área).
 double? parseAreaNearName(String text) {
+  text = fixDigits(text);
   final a = parseArea(text);
   if (a != null) return a;
   final m = _looseAreaRe.firstMatch(normalize(text).trim());
@@ -258,6 +271,7 @@ double? parseAreaNearName(String text) {
 /// Lê lados: "3,60 x 4,00", "3.60X4.00", "2,80m x 3,10m", "3x3" (metros)
 /// e "360 x 400" (centímetros: inteiro com 3 ou 4 algarismos).
 (double, double)? parseDims(String text) {
+  text = fixDigits(text);
   final m = _dimsRe.firstMatch(text);
   if (m == null) return null;
   double side(String s) => s.contains(',') || s.contains('.')
@@ -457,6 +471,7 @@ int statedTotalPriority(String text) {
 
 /// Lê a área construída/total de um quadro de áreas, se a linha tiver.
 double? parseStatedTotal(String text) {
+  text = fixDigits(text);
   final n = normalize(text);
   if (!_totalRe.hasMatch(_squash(text))) return null;
   return parseArea(text) ??
@@ -598,7 +613,9 @@ void _dropDetailCopies(List<FoundRoom> rooms) {
   // Candidatas: as cópias mais longe do meio, em cada grupo.
   final cands = <FoundRoom>{};
   for (final g in groups.values) {
-    if (g.length < 2) continue;
+    // Cópia de detalhe repete nome E área. Sem área escrita, dois
+    // "QUARTO" são só dois quartos.
+    if (g.length < 2 || g.first.area == null) continue;
     g.sort((a, b) => dist(a).compareTo(dist(b)));
     cands.addAll(g.skip(1));
   }
@@ -984,8 +1001,9 @@ PlanReading readPlan(List<OcrLine> lines,
         (scale == null || scale.agreeing < 4 || noAreas)) {
       AreaScale? dims;
       try {
-        dims = scaleByDims(gray, lines, rooms,
-            imageScale: imageScale, skip: skip);
+        // Sem o filtro de "texto embaixo do nome": aqui o número logo
+        // abaixo do nome costuma ser a largura do cômodo.
+        dims = scaleByDims(gray, lines, rooms, imageScale: imageScale);
       } catch (_) {
         dims = null;
       }
@@ -995,7 +1013,7 @@ PlanReading readPlan(List<OcrLine> lines,
           byAreas = dims;
         } else if ((dims.metersPerPixel - s.metersPerPixel).abs() /
                     s.metersPerPixel >
-                0.08 &&
+                (noAreas ? 0.03 : 0.08) &&
             (dims.agreeing >= s.agreeing ||
                 (noAreas && s.agreeing < dims.agreeing * 2))) {
           byAreas = dims;
@@ -1101,6 +1119,7 @@ List<PxRect?> findRoomRects(
   List<double?>? expectedAreas,
   List<PxRect?>? wallToWall,
   bool wallToWallOnly = false,
+  List<RoomCut?>? cuts,
 }) {
   final w = g.width, h = g.height, n = w * h;
   final out = List<PxRect?>.filled(seeds.length, null);
@@ -1159,8 +1178,9 @@ List<PxRect?> findRoomRects(
     ];
     if (pending.isEmpty) break;
     final got = List<PxRect?>.filled(seeds.length, null);
-    _fillRooms(
-        make(), w, h, seeds, imageScale, grow, grayMpp, got, expectedAreas);
+    final gotCuts = List<RoomCut?>.filled(seeds.length, null);
+    _fillRooms(make(), w, h, seeds, imageScale, grow, grayMpp, got,
+        expectedAreas, gotCuts);
     // Contornos de parede a parede do jeito A, sem filtro pela área escrita
     // (para conferir a escala pelas áreas).
     if (wallToWall != null && identical(make, passes.first.$1)) {
@@ -1181,12 +1201,16 @@ List<PxRect?> findRoomRects(
       if (diff < best[k]) {
         best[k] = diff;
         out[k] = rect;
+        if (cuts != null && k < cuts.length) cuts[k] = gotCuts[k];
       }
     }
   }
   // Contorno muito diferente da área escrita é pior que nenhum.
   for (var k = 0; k < seeds.length; k++) {
-    if (out[k] != null && best[k] > _areaReject) out[k] = null;
+    if (out[k] != null && best[k] > _areaReject) {
+      out[k] = null;
+      if (cuts != null && k < cuts.length) cuts[k] = null;
+    }
   }
   // Áreas abertas (varanda, serviço, garagem): usa as paredes que existem
   // e completa o lado aberto até dar a área escrita.
@@ -1381,7 +1405,7 @@ Uint8List _window(Uint8List m, int w, int h, int r, bool rows, bool all) {
 /// e grava em [out] os contornos confiáveis.
 void _fillRooms(Uint8List wall, int w, int h, List<(double, double)> seeds,
     double imageScale, int r, double grayMpp, List<PxRect?> out,
-    [List<double?>? expected]) {
+    [List<double?>? expected, List<RoomCut?>? cuts]) {
   final n = w * h;
   final label = Int32List(n); // 0 = ainda não pintado
   final queue = Int32List(n);
@@ -1480,7 +1504,73 @@ void _fillRooms(Uint8List wall, int w, int h, List<(double, double)> seeds,
     if ((x1 - x0) * (y1 - y0) < minArea || count < minArea * 0.2) continue;
     out[k] = PxRect(x0 / imageScale, y0 / imageScale, x1 / imageScale,
         y1 / imageScale);
+    if (cuts != null && k < cuts.length) {
+      final c = _cornerCut(label, w, id, minX, minY, maxX, maxY);
+      cuts[k] = c == null
+          ? null
+          : RoomCut(c.$1, c.$2 / imageScale, c.$3 / imageScale);
+    }
   }
+}
+
+/// Recorte em L de um cômodo: canto (0 = cima-esq., 1 = cima-dir.,
+/// 2 = baixo-esq., 3 = baixo-dir.) e tamanho em pixels da imagem original.
+class RoomCut {
+  const RoomCut(this.corner, this.width, this.length);
+  final int corner;
+  final double width, length;
+}
+
+/// Procura um canto faltando no piso pintado do cômodo [id]: as linhas
+/// junto do canto têm um trecho sem piso do mesmo tamanho, por uma boa
+/// altura. Devolve (canto, largura, altura) em pixels da cinza.
+(int, int, int)? _cornerCut(
+    Int32List label, int w, int id, int minX, int minY, int maxX, int maxY) {
+  final bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (bw < 10 || bh < 10) return null;
+  (int, int, int)? best;
+  var bestArea = 0;
+  for (var c = 0; c < 4; c++) {
+    final right = c == 1 || c == 3, bottom = c >= 2;
+    int run(int t) {
+      final y = bottom ? maxY - t : minY + t;
+      var n = 0;
+      for (var i = 0; i < bw; i++) {
+        final x = right ? maxX - i : minX + i;
+        if (label[y * w + x] == id) break;
+        n++;
+      }
+      return n;
+    }
+
+    final first = [for (var t = 1; t <= 4; t++) run(t)]..sort();
+    final cw = first[first.length ~/ 2];
+    if (cw < bw * 0.15 || cw > bw * 0.85) continue;
+    var cl = 0;
+    for (var t = 0; t < bh; t++) {
+      if (run(t) >= cw * 0.7) {
+        cl = t + 1;
+      } else if (t > 4) {
+        break;
+      }
+    }
+    if (cl < bh * 0.15 || cl > bh * 0.85) continue;
+    // O bloco do canto tem que estar mesmo vazio.
+    var empty = 0;
+    for (var t = 0; t < cl; t++) {
+      final y = bottom ? maxY - t : minY + t;
+      for (var i = 0; i < cw; i++) {
+        final x = right ? maxX - i : minX + i;
+        if (label[y * w + x] != id) empty++;
+      }
+    }
+    if (empty < cw * cl * 0.85) continue;
+    if (cw * cl > bestArea) {
+      bestArea = cw * cl;
+      best = (c, cw, cl);
+    }
+  }
+  return best;
 }
 
 /// Divide o ambiente [box] (pixels livres, cinza) em dois, pela faixa de
@@ -1786,9 +1876,15 @@ AreaScale? scaleByDims(
   double? best;
   var bestCount = 0;
   for (var mpp = 0.0015; mpp <= 0.08; mpp *= 1.3) {
-    final (est, count, _) = tryAt(small, sc, mpp);
+    var (est, count, _) = tryAt(small, sc, mpp);
     if (est == null) continue;
-    if ((est - mpp).abs() / mpp > 0.2) continue; // não se sustenta
+    if ((est - mpp).abs() / mpp > 0.2) {
+      // Os passos são largos: confere de novo bem na escala apontada.
+      final (e2, c2, _) = tryAt(small, sc, est);
+      if (e2 == null || (e2 - est).abs() / est > 0.06) continue;
+      est = e2;
+      count = c2;
+    }
     if (count > bestCount) {
       best = est;
       bestCount = count;

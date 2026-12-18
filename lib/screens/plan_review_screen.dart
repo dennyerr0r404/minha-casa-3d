@@ -7,6 +7,7 @@ import '../models.dart';
 import '../plan_ocr.dart';
 import '../plan_reader.dart';
 import '../plan_review.dart';
+import '../plan_walls.dart';
 import '../ui.dart';
 import '../widgets/plan_rooms_editor.dart';
 
@@ -30,7 +31,15 @@ class PlanReviewScreen extends StatefulWidget {
     required this.reading,
     required this.metersPerPixel,
     required this.scaleFromCotas,
+    this.scaleFromAreas = false,
+    this.imageScore,
   });
+
+  /// A escala veio das medidas ou áreas escritas nos cômodos.
+  final bool scaleFromAreas;
+
+  /// Qualidade da imagem (0 a 1), para o índice de confiança.
+  final double? imageScore;
 
   final File file;
   final Size imageSize;
@@ -50,6 +59,9 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
   List<ReviewRoom>? _rooms;
   int? _selected;
   late double _mpp = widget.metersPerPixel;
+
+  /// Quanto a planta gerada cobre a imagem (controle deslizante).
+  double _fill = 0.18;
 
   /// Escala que as áreas escritas indicam (null = não deu para conferir).
   double? _areaScale;
@@ -80,18 +92,26 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
       return;
     }
     List<PxRect?> rects;
+    List<RoomShape?> shapes;
     double? areaScale;
     try {
       final got = await detectRoomRects(rd, _mpp)
-          .timeout(const Duration(seconds: 40));
+          .timeout(const Duration(seconds: 60));
       rects = got.rects;
+      shapes = got.shapes;
       areaScale = got.scaleFromAreas;
     } catch (_) {
       rects = List<PxRect?>.filled(rd.rooms.length, null);
+      shapes = List<RoomShape?>.filled(rd.rooms.length, null);
     }
     if (!mounted) return;
+    final rooms = reviewRoomsFrom(rd.rooms, rects);
+    for (var i = 0; i < rooms.length && i < shapes.length; i++) {
+      rooms[i].shape = shapes[i];
+    }
+    dedupeOpenings(rooms, _mpp);
     setState(() {
-      _rooms = reviewRoomsFrom(rd.rooms, rects);
+      _rooms = rooms;
       _areaScale = areaScale;
       _selected = null;
     });
@@ -301,7 +321,37 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     a.dispose();
   }
 
-  void _create() {
+  Future<void> _create() async {
+    // Nunca salva medida duvidosa sem o usuário ver.
+    final doubt = [for (final r in _chosen) if (r.diverges(_mpp)) r];
+    if (doubt.isNotEmpty) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(doubt.length == 1
+              ? '1 cômodo com medida duvidosa'
+              : '${doubt.length} cômodos com medida duvidosa'),
+          content: Text([
+            'A medida escrita e o desenho não batem (mais de 5%):',
+            for (final r in doubt)
+              '• ${r.name}: escrito ${fmtNum(r.readArea ?? 0, 2)} m², '
+                  'desenho ${fmtNum(r.imageArea(_mpp) ?? 0, 2)} m²',
+            '',
+            'Os cômodos ficam com a medida escrita. Para usar a do desenho, '
+                'volte e toque em "Usar o desenho".',
+          ].join('\n')),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Voltar e conferir')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Salvar assim')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
     final rooms = <Room>[];
     for (final r in _chosen) {
       final room = r.toRoom(_mpp, newId());
@@ -349,6 +399,32 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
               onSelect: _select,
               onRectChanged: _rectChanged,
               onDrawn: _drawn,
+              fill: _fill,
+            ),
+          ),
+        ),
+        // Transparência: só contornos <-> planta gerada por cima.
+        Positioned(
+          left: 8,
+          right: 8,
+          bottom: 4,
+          child: Material(
+            color: kCard.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(children: [
+                Icon(Icons.image_outlined, size: 18, color: kMuted),
+                Expanded(
+                  child: Slider(
+                    value: _fill,
+                    min: 0,
+                    max: 0.85,
+                    onChanged: (v) => setState(() => _fill = v),
+                  ),
+                ),
+                Icon(Icons.grid_view_rounded, size: 18, color: kMuted),
+              ]),
             ),
           ),
         ),
@@ -418,6 +494,10 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
       children: [
         Text(_modeHelp, style: TextStyle(color: kMuted, fontSize: 13)),
         const SizedBox(height: 10),
+        if (!_manual && rooms.isNotEmpty) ...[
+          _confidenceCard(rooms),
+          const SizedBox(height: 10),
+        ],
         if (_manual)
           const TipBox(
               'não consegui ler os nomes e as medidas desta planta. Use o modo '
@@ -494,6 +574,60 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     );
   }
 
+  Widget _confidenceCard(List<ReviewRoom> rooms) {
+    final on = [for (final r in rooms) if (r.on) r];
+    final doubt = on.where((r) => r.diverges(_mpp)).length;
+    final checked = on
+        .where((r) => r.rect != null && (r.readArea == null || !r.diverges(_mpp)))
+        .length;
+    final pct = readingConfidence(
+      scaleScore: scaleScoreFor(widget.reading,
+          fromCotas: widget.scaleFromCotas, fromAreas: widget.scaleFromAreas),
+      rooms: on.length,
+      checked: checked,
+      doubtful: doubt,
+      imageScore: widget.imageScore ?? 0.85,
+    );
+    final good = pct >= 85, mid = pct >= 65;
+    final color = good ? kGreen : (mid ? kDoubtYellow : kDanger);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Row(children: [
+        Text('$pct%',
+            style: TextStyle(
+                fontSize: 26, fontWeight: FontWeight.w800, color: kInk)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            'Confiança da leitura. $checked de ${on.length} cômodos '
+            'conferidos'
+            '${doubt > 0 ? ', $doubt com medida duvidosa (em amarelo)' : ''}. '
+            '${good ? 'Pode confiar, mas confira as medidas principais.' : mid ? 'Confira os cômodos marcados antes de salvar.' : 'Leitura fraca: confira tudo ou marque a escala à mão.'}',
+            style: TextStyle(color: kInk, fontSize: 13, height: 1.35),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  String? _wallsSummary(ReviewRoom r) {
+    final sh = r.shape;
+    if (sh == null) return null;
+    final doors = sh.openings.where((o) => o.kind == OpeningKind.porta).length;
+    final wins = sh.openings.length - doors;
+    final parts = [
+      if (sh.cut != CutCorner.none) 'formato em L',
+      if (doors > 0) doors == 1 ? '1 porta' : '$doors portas',
+      if (wins > 0) wins == 1 ? '1 janela' : '$wins janelas',
+    ];
+    return parts.isEmpty ? null : 'Paredes lidas: ${parts.join(' · ')}';
+  }
+
   Widget _warn(String text) => Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
@@ -535,10 +669,14 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
           '${fmtNum(p.wallArea, 1)} m²');
     }
     final div = r.divergence(_mpp);
+    final doubt = r.on && r.diverges(_mpp);
+    final walls = _wallsSummary(r);
+    if (walls != null) lines.add(walls);
     final warns = <String>[
       if (r.diverges(_mpp))
-        'No desenho dá ${fmtNum(r.imageArea(_mpp)!, 1)} m² '
-            '(${fmtNum(div! * 100, 0)}% diferente da planta). Confira.',
+        'Medida duvidosa: escrito ${fmtNum(r.readArea ?? 0, 2)} m², '
+            'no desenho ${fmtNum(r.imageArea(_mpp)!, 2)} m² '
+            '(${fmtNum(div! * 100, 0)}% de diferença). Escolha ou corrija.',
       if (r.textMismatch)
         'A área escrita (${fmtNum(r.statedArea!)} m²) não bate com os lados.',
       if (r.sidesGuessed)
@@ -549,10 +687,14 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: sel ? color.withValues(alpha: 0.10) : kCard,
+        color: doubt
+            ? kDoubtYellow.withValues(alpha: 0.16)
+            : (sel ? color.withValues(alpha: 0.10) : kCard),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: sel ? color : kLine, width: sel ? 2 : 1),
+          side: BorderSide(
+              color: doubt ? kDoubtYellow : (sel ? color : kLine),
+              width: sel || doubt ? 2 : 1),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -606,6 +748,21 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                                             fontSize: 12.5,
                                             height: 1.3))),
                               ]),
+                        ),
+                      if (doubt && r.rect != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(spacing: 8, children: [
+                            OutlinedButton(
+                              onPressed: () => setState(
+                                  () => r.takeSidesFromRect(_mpp)),
+                              child: const Text('Usar o desenho'),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => _edit(i),
+                              child: const Text('Corrigir'),
+                            ),
+                          ]),
                         ),
                     ],
                   ),

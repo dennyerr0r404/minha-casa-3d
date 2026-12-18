@@ -1,7 +1,7 @@
 # Metro a Metro — (Flutter)
 
 App para medir, fotografar e planejar a casa, da obra à ampliação.
-Versão **0.4.1** (18/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
+Versão **0.5.0** (18/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 
 > **Documentação completa** na pasta [`docs/`](docs/):
 > [manual de uso](docs/manual-de-uso.md) ·
@@ -11,6 +11,14 @@ Versão **0.4.1** (18/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 > [teste com planta real](docs/teste-planta-real.md) ·
 > [arquitetura e manutenção](docs/arquitetura.md) ·
 > [histórico de versões](CHANGELOG.md)
+
+## Novidades da versão 0.5.0 (changelog curto)
+
+- Importar planta volta a funcionar no celular (o build tirava partes do leitor de texto); se falhar, a tela mostra o erro real.
+- Foto da planta tirada de lado é endireitada; foto escura ou borrada é avisada com o motivo.
+- Cada cômodo sai com formato em L, portas e janelas lidas nas paredes, e vai assim para a planta, o 3D e a calculadora.
+- Conferência com tolerância de 5% (amarelo), índice de confiança e transparência ajustável.
+- Pendências e testes em [CHANGELOG.md](CHANGELOG.md).
 
 ## Correção 0.4.1 (changelog curto)
 

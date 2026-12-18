@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -55,6 +56,12 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
   /// cotas).
   bool _areaScaleUsed = false;
 
+  /// A foto foi endireitada (estava de lado) na leitura.
+  bool _straightened = false;
+
+  /// Qualidade da imagem lida (para o índice de confiança).
+  ImageQuality? _quality;
+
   @override
   void initState() {
     super.initState();
@@ -86,6 +93,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
     _len = null;
     _autoScale = false;
     _areaScaleUsed = false;
+    _straightened = false;
   }
 
   /// Lê a planta sozinho: texto (OCR, no próprio celular) e linhas de cota.
@@ -93,11 +101,26 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
     if (widget.recalibrate || _file == null || _size == null) return;
     setState(() => _busy = 'Lendo as cotas e os cômodos da planta...');
     PlanReading? r;
+    String? failure;
+    ImageQuality? quality;
     try {
-      r = await readPlanFile(_file!, _size!.width, _size!.height)
-          .timeout(const Duration(seconds: 90));
-    } catch (_) {
+      final res = await readPlanFile(_file!, _size!.width, _size!.height)
+          .timeout(const Duration(seconds: 120));
+      r = res.reading;
+      quality = res.quality;
+      _quality = res.quality;
+      // Foto tirada de lado: segue com a folha endireitada.
+      if (res.corrected != null && mounted) {
+        _file = res.corrected;
+        _size = Size(res.correctedWidth!, res.correctedHeight!);
+        _straightened = true;
+      }
+    } on TimeoutException {
       r = null;
+      failure = 'a leitura passou de 2 minutos';
+    } catch (e) {
+      r = null;
+      failure = '$e';
     }
     if (!mounted) return;
     setState(() {
@@ -127,9 +150,18 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       }
     });
     final rooms = r?.rooms.where((x) => x.usable).length ?? 0;
+    // Foto ruim: avisa o motivo e pede outra (a leitura segue, se deu).
+    if (quality != null && !quality.ok) {
+      await _warnQuality(quality, r == null || r.isEmpty);
+      if (!mounted) return;
+    }
     if (r == null) {
-      showMessage(context,
-          'Não deu para ler a planta sozinho. Marque uma medida conhecida.');
+      await _showFailure(failure ?? 'erro desconhecido');
+    } else if (r.lines.isEmpty) {
+      showMessage(
+          context,
+          'O leitor não encontrou nenhum texto na imagem. Use uma imagem '
+          'mais nítida ou marque uma medida conhecida.');
     } else if (_areaScaleUsed) {
       showMessage(
           context,
@@ -150,6 +182,50 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
           'Achei $rooms ${rooms == 1 ? 'cômodo' : 'cômodos'}, mas não a escala. '
           'Marque uma medida conhecida para posicioná-los.');
     }
+    if (_straightened) {
+      showMessage(context,
+          'A foto estava de lado: endireitei a folha antes de ler.');
+    }
+  }
+
+  Future<void> _warnQuality(ImageQuality q, bool nothingRead) {
+    final why = q.problems.join('; ');
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Foto difícil de ler'),
+        content: Text(
+            'A leitura pode sair errada porque $why.\n\n'
+            '${nothingRead ? 'Não consegui ler a planta nesta imagem. ' : ''}'
+            'Para um resultado melhor: fotografe de cima, com a folha '
+            'inteira na tela, boa luz e sem sombra, e segure firme '
+            '(ou use o PDF/imagem original da planta).'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Entendi')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showFailure(String detail) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Não deu para ler a planta sozinho'),
+        content: SingleChildScrollView(
+          child: Text('Você ainda pode marcar uma medida conhecida e '
+              'desenhar os cômodos.\n\nDetalhe do erro (mande um print '
+              'se precisar de ajuda):\n$detail'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Entendi')),
+        ],
+      ),
+    );
   }
 
   Future<void> _pickImage() async {
@@ -330,7 +406,9 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
                 imageSize: _size!,
                 reading: _reading,
                 metersPerPixel: mpp,
-                scaleFromCotas: _autoScale && !_areaScaleUsed)));
+                scaleFromCotas: _autoScale && !_areaScaleUsed,
+                scaleFromAreas: _autoScale && _areaScaleUsed,
+                imageScore: _quality?.score)));
     // Voltou sem escolher: continua na calibração.
     if (!mounted || review == null) return;
     final rooms = review.rooms;

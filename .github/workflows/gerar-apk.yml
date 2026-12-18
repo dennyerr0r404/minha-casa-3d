@@ -39,9 +39,18 @@ jobs:
           -dontwarn com.google.mlkit.vision.text.devanagari.**
           -dontwarn com.google.mlkit.vision.text.japanese.**
           -dontwarn com.google.mlkit.vision.text.korean.**
+          -keep class com.google.mlkit.** { *; }
+          -keep class com.google.android.gms.internal.mlkit_vision_** { *; }
+          -keep class com.google.android.gms.vision.** { *; }
+          -keep class com.google_mlkit_commons.** { *; }
+          -keep class com.google_mlkit_text_recognition.** { *; }
           EOF
           sed -i 's/^[[:space:]]*//' android/app/proguard-rules.pro
-          printf '\nandroid {\n    buildTypes {\n        getByName("release") {\n            proguardFiles("proguard-rules.pro")\n        }\n    }\n}\n' >> android/app/build.gradle.kts
+          # O encolhimento de código (R8) tirava do APK partes do ML Kit que
+          # só são carregadas na hora de ler, e a leitura falhava no celular
+          # ("Não deu para ler a planta sozinho"). Desligado: o APK fica um
+          # pouco maior, mas o leitor vai inteiro.
+          printf '\nandroid {\n    buildTypes {\n        getByName("release") {\n            isMinifyEnabled = false\n            isShrinkResources = false\n            proguardFiles("proguard-rules.pro")\n        }\n    }\n}\n' >> android/app/build.gradle.kts
 
       # Opcional: com o segredo ANDROID_KEYSTORE_BASE64 configurado, todas as
       # versões saem com a mesma assinatura e instalam por cima da anterior
