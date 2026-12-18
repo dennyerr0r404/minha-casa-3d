@@ -83,7 +83,8 @@ class _CalcScreenState extends State<CalcScreen> {
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final r = store.current.roomById(widget.roomId);
+    final p = store.current;
+    final r = p.roomById(widget.roomId);
     if (r == null) {
       return Scaffold(
           appBar: AppBar(),
@@ -110,7 +111,8 @@ class _CalcScreenState extends State<CalcScreen> {
                 Text(
                   '${fmtNum(r.width)} × ${fmtNum(r.length)} m · '
                   'pé-direito ${fmtNum(r.ceiling)} m'
-                  '${r.isL ? '\nEm L: recorte de ${fmtNum(r.cw)} × ${fmtNum(r.cl)} m' : ''}',
+                  '${r.isL ? '\nEm L: recorte de ${fmtNum(r.cw)} × ${fmtNum(r.cl)} m' : ''}'
+                  '${p.builtArea != null ? '\nCasa: ${fmtNum(p.builtArea!, 2)} m² construídos (lido da planta)' : ''}',
                   style: TextStyle(color: kMuted, height: 1.4),
                 ),
                 const SizedBox(height: 10),

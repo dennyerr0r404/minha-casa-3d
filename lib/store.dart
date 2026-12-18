@@ -198,13 +198,18 @@ class AppStore extends ChangeNotifier {
     final index = p.rooms.indexWhere((x) => x.id == r.id);
     final linked = [
       for (final ph in p.photos)
-        if (ph.roomId == r.id) ph.id
+        if (ph.roomId == r.id) ph.id,
+      for (final tk in p.tasks)
+        if (tk.roomId == r.id) tk.id,
     ];
     final t = _toTrash(TrashKind.comodo, r.id, r.name,
         {'item': r.toJson(), 'index': index, 'links': linked});
     p.rooms.removeWhere((x) => x.id == r.id);
     for (final ph in p.photos) {
       if (ph.roomId == r.id) ph.roomId = null;
+    }
+    for (final tk in p.tasks) {
+      if (tk.roomId == r.id) tk.roomId = null;
     }
     changed();
     return t;
@@ -250,6 +255,17 @@ class AppStore extends ChangeNotifier {
     final t = _toTrash(
         TrashKind.marcacao, m.id, m.kind.label, {'item': m.toJson()});
     current.marks.removeWhere((x) => x.id == m.id);
+    changed();
+    return t;
+  }
+
+  TrashItem deleteTask(ObraTask task) {
+    final p = current;
+    final t = _toTrash(TrashKind.tarefa, task.id, task.title, {
+      'item': task.toJson(),
+      'index': p.tasks.indexWhere((x) => x.id == task.id),
+    });
+    p.tasks.removeWhere((x) => x.id == task.id);
     changed();
     return t;
   }

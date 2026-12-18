@@ -1,0 +1,82 @@
+# Teste da leitura com uma planta real
+
+**Data:** 18/12/2026 · **Versão:** 0.4.0
+
+## Planta usada
+
+Projeto-referência público de uma **unidade habitacional de 3 quartos**
+(Companhia de Desenvolvimento e Ação Regional, Governo do Estado da Bahia),
+folha A2, PDF de 23 páginas. Fonte:
+<https://www.ba.gov.br/car/sites/site-car/files/2025-08/TODOS%20AS%20PLANTAS.pdf>
+
+O arquivo **não** foi colocado no repositório; os casos que ele ensinou
+viraram testes em `test/plan_real_cases_test.dart`.
+
+## Como foi testado
+
+- A página virou imagem do mesmo jeito que o app faz (lado maior de 4000
+  pixels) e também em 3000, 2400 e 1600 pixels.
+- No lugar do ML Kit (que só roda no celular), um leitor de texto de
+  computador (RapidOCR). O resto é **o mesmo código do app**
+  (`plan_reader.dart` e `plan_review.dart`), rodado com o Dart.
+- Também uma **simulação de foto do papel**: fundo acinzentado, luz
+  desigual, desfoque, ruído, compressão JPEG e folha reta ou inclinada
+  0,4°.
+
+> O ML Kit e o leitor do teste não leem exatamente igual; algum nome pode
+> sair diferente no celular. As contas, a escala e as paredes são as
+> mesmas.
+
+## Resultado final (planta baixa, 4000 px)
+
+Escala pela cota de 10,04 m (7 de 11 cotas concordam). Área construída lida:
+**64,82 m²** ("ÁREA CONSTRUÇÃO").
+
+| Cômodo | Área escrita | Cômodo criado pelo app | Diferença desenho × escrita |
+|---|---|---|---|
+| Sala | 14,66 m² | 3,80 × 3,85 m | 0,3% |
+| Quarto 1 | 8,00 m² | 2,88 × 2,77 m | 0,3% |
+| Quarto 2 | 8,00 m² | 2,88 × 2,78 m | 0,8% |
+| Quarto 3 | 5,47 m² | 2,89 × 1,89 m | 0,7% |
+| Banheiro (sanitário) | 5,47 m² | 2,88 × 1,90 m | 1,1% |
+| Cozinha | 7,22 m² | 3,81 × 1,89 m | 0,7% |
+| Varanda coberta (aberta) | 5,47 m² | 3,79 × 1,44 m | área encaixada |
+| Área de serviço (aberta) | 6,06 m² | 2,50 × 2,42 m | área encaixada |
+
+As cotas do projeto confirmam: sala 3,80 × 3,86, quartos 2,88 de largura,
+quarto 2,78 de fundo, varanda com 1,44 de fundo.
+
+## Outras versões
+
+| Versão da imagem | Escala | Cômodos | Diferença (com paredes) |
+|---|---|---|---|
+| PDF em 3000 px | cotas, 4 de 8 | 8 de 8 | 0,2% a 0,8% |
+| PDF em 2400 px | cotas, 2 de 5 | 8 de 8 | 0,3% a 1,3% |
+| Planta com móveis (pág. 4) | cotas, 8 de 22 | 8 de 8 | 0,0% a 2,3% |
+| Foto simulada, reta | **pelas áreas** (6 cômodos) | 8 de 8 | 0,0% a 0,7% |
+| Foto simulada, inclinada 0,4° | **pelas áreas** (6 cômodos) | 8 de 8 | 0,0% a 1,0% |
+| PDF em 1600 px (letras de ~10 px) | não confiável | parcial | o app avisa "pouca resolução" |
+
+Tempo da análise (computador, Dart): leitura do texto 40–70 ms, paredes
+0,6–0,9 s; na foto, procurar a escala pelas áreas leva mais ~2 s. Tudo
+roda fora da tela (outro *isolate*), com a tela respondendo.
+
+## O que o teste encontrou e foi corrigido
+
+| Problema na planta real | Correção |
+|---|---|
+| Linhas de cota finíssimas do PDF viravam cinza claro e não eram vistas | Planta digital: tudo que não é branco é traço |
+| "ÁREA CONSTRUÇÃO" não era reconhecida e a área útil era usada | Novo padrão e prioridade da construída |
+| "BANHO", "SANITÁRIO" não eram cômodos | Novos nomes |
+| "VARANDACOBERTA" e "QUARTQ3" (leitura grudada/errada) | Nome grudado e 1 letra de erro aceitos |
+| Detalhe ampliado do sanitário virava cômodo repetido | Cópias longe dos outros cômodos são descartadas |
+| Título "SANITÁRIO ADAPTÁVEL PCD" virava cômodo | Títulos (várias palavras ou letra grande) ignorados |
+| Janela de 1,50 m (traços finos) deixava o piso da sala "vazar" | Paredes emendadas na direção delas |
+| Cozinha e sala integradas (parede parcial) sumiam | Divisão pela faixa de parede parcial e pelas áreas |
+| Varanda aberta virava um quadrado em cima da sala | Raios até as paredes e lado aberto encolhido até a área |
+| Porta de entrada de 0,90 m deixava fresta de 1 pixel | Folga no fechamento dos vãos |
+| Marquinhas das cotas pequenas não eram vistas em 2400 px | Marcas procuradas em vários tamanhos |
+| Uma cota só "confirmava" escala errada | Escala automática só com 2+ cotas concordando |
+| Na foto, "5,47 m²" lido como "5.47m" virava cota | Texto junto do nome nunca é cota |
+| Na foto, luz desigual escondia linhas finas | Limiar local |
+| Foto sem cotas confiáveis | Escala pelas áreas escritas dos cômodos |

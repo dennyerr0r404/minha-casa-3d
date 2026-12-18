@@ -4,6 +4,48 @@ O número da versão segue `maior.menor.correção`. O número depois do `+` no
 `pubspec.yaml` (por exemplo `0.3.0+4`) é o código de versão do Android, que
 sobe a cada APK publicado.
 
+## 0.4.0 (18/12/2026)
+
+### Novo
+- **Leitura da planta testada numa planta real** (casa-modelo de 3 quartos de um programa habitacional, em PDF, mais uma simulação de foto do papel). Resultado: 8 de 8 cômodos achados, escala certa e área de cada cômodo no desenho a menos de 2% da área escrita.
+- **Contorno de cada cômodo na imagem**: a partir do nome, o app acha as paredes e cria o cômodo de parede a parede, no lugar certo da planta.
+  - Portas e janelas de até 1,70 m são "emendadas" na direção da parede; linhas finas (móveis, cotas, eixos) não atrapalham.
+  - Cozinha e sala integradas (parede parcial entre elas) são divididas pela linha da parede, usando as áreas escritas.
+  - Áreas abertas (varanda, área de serviço) usam as paredes que existem e completam o lado aberto até dar a área escrita.
+- **Tela Conferir cômodos nova**: a planta com cada cômodo destacado em uma cor, a lista com nome, medidas, área, perímetro e paredes, e a área total. Dá para:
+  - corrigir nome, largura, comprimento ou só a área;
+  - excluir um cômodo lido errado (com desfazer);
+  - **desenhar** um cômodo que não foi lido (área calculada na hora);
+  - **ajustar o contorno arrastando os cantos** (ou mover o cômodo).
+- **Modo manual**: se a leitura não achar nada, a conferência abre no modo Desenhar e calcula as áreas do mesmo jeito.
+- **Avisos de divergência** (sem travar nada): área do desenho diferente da escrita, escala marcada à mão diferente das cotas, escala das áreas escritas diferente da usada (com botão "Usar a escala das áreas") e imagem de pouca resolução.
+- **Escala pelas áreas escritas**: quando as cotas não confirmam a escala (comum em foto), o app procura a escala em que as áreas de pelo menos 3 cômodos batem com o desenho e mostra em laranja a largura do cômodo usado como régua.
+- **Área construída** lida da planta fica guardada no projeto e aparece no painel, na calculadora e no orçamento (tela e PDF).
+- **Painel da obra** (tela inicial): área construída e ampliação, progresso da obra pelas tarefas, resumo do dinheiro (previsto, gasto, diferença, % usado, alerta acima de 90%), atalhos (medir, planta, calculadora, compras, diário, tarefas) e as próximas 3 tarefas.
+- **Tarefas por fase da obra**: fundação, estrutura, alvenaria, cobertura, instalações, reboco, piso, pintura e acabamento. Cada tarefa tem título, fase, cômodo, prazo, custo estimado e estado (pendente, em andamento, concluída). Filtro (pendentes, concluídas, tudo), busca por texto, tarefas sugeridas, prazo atrasado em vermelho, lixeira e desfazer.
+- **Ao concluir uma tarefa com custo**, o app oferece lançar o gasto real, já preenchido com a descrição, o valor e a fase certa.
+
+### Leitura do texto mais tolerante
+- Nomes com uma letra trocada ("QUARTQ3"), número grudado ("QUARTO2"), nome grudado ("VARANDACOBERTA" → "Varanda coberta").
+- Novos nomes: banho, sanitário, toalete, área externa, área coberta, quintal, jardim, terraço, alpendre.
+- Medidas "3x3", "2,80m x 3,10m"; áreas "10 m2", "ÁREA: 12,50m²" e, junto do nome, "14,66 m" (quando o "²" some).
+- "ÁREA CONSTRUÇÃO" reconhecida, e a área construída vale mais que a útil.
+- Cópias de um cômodo num detalhe ampliado ao lado da planta e títulos em letra grande ("SANITÁRIO ADAPTÁVEL PCD") não viram cômodos.
+- Cotas começando com ponto (".50").
+- Plantas em PDF: linhas de cota finíssimas (cinza claro) agora contam. Fotos: limiar local, que acha linhas finas mesmo com luz desigual.
+- A área escrita junto do nome nunca é usada como cota, e a escala das cotas só é aplicada sozinha quando pelo menos 2 cotas concordam.
+
+### Mudanças
+- Projeto novo começa com as 9 fases da obra no controle de gastos. Projetos antigos mantêm as fases que já tinham; ao lançar o gasto de uma tarefa, a fase é achada pelo nome ("Paredes" serve para Alvenaria) ou criada na ordem certa.
+- Formato dos dados versão 3 (tarefas e área construída), com **migração automática** e cópia do arquivo antigo antes de atualizar.
+- Versão 0.4.0 (a 0.3.0 já tinha sido publicada ontem com a primeira leitura da planta e o tema escuro).
+
+### Testes
+- `test/room_rects_test.dart`: contorno de parede a parede, imagem reduzida, piso que vaza, nomes no mesmo ambiente, paredes ocas.
+- `test/plan_review_test.dart`: medidas "3,00 x 3,00", "3x3", "9,00 m²", "ÁREA: 12,50m²"; área de cada cômodo (lados, só área, desenho) e total; divergência; criação do cômodo.
+- `test/plan_real_cases_test.dart`: os casos da planta real (texto como o leitor devolve, 8 cômodos sem cópias, cozinha/sala integradas, varanda aberta, escala pelas áreas, limiar local).
+- `test/obra_test.dart`: progresso, resumo financeiro (alerta e estouro), próximas tarefas, filtro e busca, fase do gasto, migração da versão 2 e lixeira de tarefas.
+
 ## 0.3.0 (17/12/2026)
 
 ### Novo

@@ -128,7 +128,25 @@ class PlanReading {
     required this.scale,
     required this.measures,
     this.statedTotal,
+    this.lines = const [],
+    this.gray,
+    this.imageScale = 1,
+    this.areaScale,
   });
+
+  /// Escala pelas áreas escritas, quando as cotas não confirmaram uma.
+  final AreaScale? areaScale;
+
+  /// Todas as linhas de texto lidas (para apagar o texto ao procurar o
+  /// contorno dos cômodos).
+  final List<OcrLine> lines;
+
+  /// Imagem cinza usada na leitura (reduzida), guardada para achar o
+  /// contorno dos cômodos depois que a escala for confirmada.
+  final GrayImage? gray;
+
+  /// Largura da imagem cinza / largura da imagem original.
+  final double imageScale;
 
   final List<FoundRoom> rooms;
   final FoundScale? scale;
@@ -140,6 +158,17 @@ class PlanReading {
   final double? statedTotal;
 
   bool get isEmpty => rooms.isEmpty && scale == null;
+
+  /// Altura típica das letras (mediana, pixels da imagem original).
+  double get letterPx {
+    if (lines.isEmpty) return 0;
+    final hs = [for (final l in lines) l.letter]..sort();
+    return hs[hs.length ~/ 2];
+  }
+
+  /// Letras pequenas demais para ler com segurança (imagem de pouca
+  /// resolução, como foto reduzida por aplicativo de mensagem).
+  bool get lowResolution => lines.isNotEmpty && letterPx < 13;
 
   double get roomsArea =>
       rooms.where((r) => r.usable).fold(0.0, (s, r) => s + (r.area ?? 0));
@@ -162,9 +191,13 @@ String normalize(String s) {
   return b.toString().toLowerCase();
 }
 
-double _num(String s) => double.parse(s.replaceAll(',', '.'));
+double _num(String s) {
+  final t = s.replaceAll(',', '.');
+  return double.parse(t.startsWith('.') ? '0$t' : t);
+}
 
-final _measureRe = RegExp(r'^\s*(\d{1,2}[.,]\d{1,3}|\d{2,4})\s*(m|cm)?\s*$',
+final _measureRe = RegExp(
+    r'^\s*(\d{1,2}[.,]\d{1,3}|[.,]\d{2,3}|\d{2,4})\s*(m|cm)?\s*$',
     caseSensitive: false);
 
 /// Lê uma cota: "3,60", "3.60", "3,60 m", "360" ou "360 cm" viram 3,60 m.
@@ -205,14 +238,33 @@ double? parseArea(String text) {
 }
 
 final _dimsRe = RegExp(
-    r'(\d{1,2}[.,]\d{1,3}|\d{3,4})\s*[x×X*]\s*(\d{1,2}[.,]\d{1,3}|\d{3,4})');
+    r'(?<![\d.,])(\d{1,2}[.,]\d{1,3}|\d{1,4})\s*m?\s*[x×X*]\s*'
+    r'(\d{1,2}[.,]\d{1,3}|\d{1,4})');
 
-/// Lê lados: "3,60 x 4,00", "3.60X4.00", "360 x 400" (cm).
+final _looseAreaRe = RegExp(r'(?:^|\s)(\d{1,3}[.,]\d{2})\s*m\s*$');
+
+/// Como [parseArea], mas aceita também "14,66 m" e "8.00m": o "²" pequeno
+/// às vezes some na leitura. Só para o texto junto do nome do cômodo
+/// (perto de um nome, número com duas casas e "m" no fim é a área).
+double? parseAreaNearName(String text) {
+  final a = parseArea(text);
+  if (a != null) return a;
+  final m = _looseAreaRe.firstMatch(normalize(text).trim());
+  if (m == null) return null;
+  final v = _num(m.group(1)!);
+  return v > 0 && v <= 5000 ? v : null;
+}
+
+/// Lê lados: "3,60 x 4,00", "3.60X4.00", "2,80m x 3,10m", "3x3" (metros)
+/// e "360 x 400" (centímetros: inteiro com 3 ou 4 algarismos).
 (double, double)? parseDims(String text) {
   final m = _dimsRe.firstMatch(text);
   if (m == null) return null;
-  double side(String s) =>
-      s.contains(',') || s.contains('.') ? _num(s) : _num(s) / 100;
+  double side(String s) => s.contains(',') || s.contains('.')
+      ? _num(s)
+      : s.length >= 3
+          ? _num(s) / 100
+          : _num(s);
   final a = side(m.group(1)!), b = side(m.group(2)!);
   if (a < 0.3 || b < 0.3 || a > 60 || b > 60) return null;
   return (a, b);
@@ -224,6 +276,17 @@ const _roomWords = <String, String>{
   'area de servico': 'Área de serviço',
   'area gourmet': 'Área gourmet',
   'area de lazer': 'Área de lazer',
+  'area externa': 'Área externa',
+  'area coberta': 'Área coberta',
+  'area descoberta': 'Área descoberta',
+  'area de churrasqueira': 'Área gourmet',
+  'quintal': 'Quintal',
+  'jardim': 'Jardim',
+  'terraco': 'Terraço',
+  'alpendre': 'Varanda',
+  'lavand': 'Lavanderia',
+  'a servico': 'Área de serviço',
+  'a s': 'Área de serviço',
   'sala de estar': 'Sala de estar',
   'sala de jantar': 'Sala de jantar',
   'sala de tv': 'Sala de TV',
@@ -234,6 +297,10 @@ const _roomWords = <String, String>{
   'quarto': 'Quarto',
   'suite': 'Suíte',
   'banheiro': 'Banheiro',
+  'banho': 'Banheiro',
+  'sanitario': 'Banheiro',
+  'toalete': 'Banheiro',
+  'i s': 'Banheiro',
   'bwc': 'Banheiro',
   'wc': 'Banheiro',
   'lavabo': 'Lavabo',
@@ -267,29 +334,104 @@ const _roomWords = <String, String>{
 String? matchRoomName(String text) {
   var n = normalize(text)
       .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+      // Número grudado no nome: "quarto3" -> "quarto 3".
+      .replaceAllMapped(RegExp(r'([a-z])(\d)'), (m) => '${m[1]} ${m[2]}')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   if (n.isEmpty || n.length > 40) return null;
+  return _matchRoom(n) ?? _matchRoom(_fixTypo(n));
+}
+
+/// Corrige um erro de uma letra no começo da linha ("quartq 3" ->
+/// "quarto 3"), comum no reconhecimento de texto. Só para palavras de
+/// cômodo com 5 letras ou mais, para não confundir palavras curtas.
+String _fixTypo(String n) {
+  final sp = n.indexOf(' ');
+  final first = sp < 0 ? n : n.substring(0, sp);
+  if (first.length < 5) return n;
+  for (final k in _roomWords.keys) {
+    if (k.contains(' ') || k.length < 5) continue;
+    if (_oneEdit(first, k)) return k + (sp < 0 ? '' : n.substring(sp));
+  }
+  return n;
+}
+
+/// As palavras diferem em no máximo uma letra (troca, sobra ou falta).
+bool _oneEdit(String a, String b) {
+  if (a == b) return true;
+  if ((a.length - b.length).abs() > 1) return false;
+  var i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] == b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++diff > 1) return false;
+    if (a.length > b.length) {
+      i++;
+    } else if (a.length < b.length) {
+      j++;
+    } else {
+      i++;
+      j++;
+    }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+
+String? _matchRoom(String n) {
   for (final e in _roomWords.entries) {
-    if (n == e.key || n.startsWith('${e.key} ')) {
-      final rest = n.substring(e.key.length).trim();
-      // Número logo depois do nome: "quarto 02" -> "Quarto 2".
-      final num = RegExp(r'^0*(\d{1,2})\b').firstMatch(rest);
-      if (num != null) {
-        final after = rest.substring(num.end).trim();
-        // "sala 14 40 m2": o número é a área, não faz parte do nome.
-        if (after.isEmpty || !RegExp(r'^\d').hasMatch(after)) {
-          return '${e.value} ${num.group(1)}';
-        }
+    final k = e.key;
+    String rest;
+    if (n == k) {
+      rest = '';
+    } else if (n.startsWith('$k ')) {
+      rest = n.substring(k.length).trim();
+    } else if (k.length >= 5 &&
+        n.startsWith(k) &&
+        RegExp(r'^[a-z]{3,}').hasMatch(n.substring(k.length))) {
+      // Lido grudado: "VARANDACOBERTA".
+      rest = n.substring(k.length).trim();
+    } else {
+      continue;
+    }
+    // Número logo depois do nome: "quarto 02" -> "Quarto 2".
+    final num = RegExp(r'^0*(\d{1,2})\b').firstMatch(rest);
+    if (num != null) {
+      final after = rest.substring(num.end).trim();
+      // "sala 14 40 m2" e "area externa 10 m2": o número é a área, não
+      // faz parte do nome.
+      if (after.isEmpty || !RegExp(r'^(\d|m\b|m2\b|x\b)').hasMatch(after)) {
+        return '${e.value} ${num.group(1)}';
       }
       return e.value;
     }
+    // Palavras depois do nome, antes de qualquer número.
+    final words = <String>[];
+    for (final wd in rest.split(' ')) {
+      if (wd.isEmpty) continue;
+      if (RegExp(r'^\d').hasMatch(wd)) break;
+      words.add(wd);
+    }
+    if (words.isEmpty) return e.value;
+    // Uma palavra: complemento do nome ("Varanda coberta"). Mais que uma
+    // e sem medida: é título ("SANITÁRIO ADAPTÁVEL PCD"), não cômodo.
+    if (words.length == 1 && words.first.length >= 3) {
+      return '${e.value} ${words.first}';
+    }
+    if (words.length == 1) return e.value;
+    return null;
   }
   return null;
 }
 
 final _totalRe = RegExp(
-    r'(area\s+(construida|total|util)|total\s+construido|area\s+a\s+construir)');
+    r'(area\s+(de\s+)?(construida|construcao|total|util)|total\s+construido|area\s+a\s+construir)');
+
+/// Prioridade da área do quadro: a construída vale mais que a útil.
+int statedTotalPriority(String text) =>
+    RegExp(r'\butil\b').hasMatch(normalize(text)) ? 1 : 2;
 
 /// Lê a área construída/total de um quadro de áreas, se a linha tiver.
 double? parseStatedTotal(String text) {
@@ -321,9 +463,22 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
       r.width = dims.$1;
       r.length = dims.$2;
     }
-    r.statedArea = parseArea(l.text);
+    r.statedArea = parseAreaNearName(l.text);
     rooms.add(r);
     roomLine.add(i);
+  }
+
+  // Título em letra grande ("SANITÁRIO ADAPTÁVEL PCD") não é cômodo: as
+  // etiquetas dos cômodos têm quase o mesmo tamanho de letra.
+  if (rooms.length >= 3) {
+    final hs = [for (final i in roomLine) lines[i].letter]..sort();
+    final med = hs[hs.length ~/ 2];
+    for (var k = rooms.length - 1; k >= 0; k--) {
+      if (lines[roomLine[k]].letter > med * 1.7) {
+        rooms.removeAt(k);
+        roomLine.removeAt(k);
+      }
+    }
   }
 
   // Candidatos: linhas com área ou medidas que não são nome de cômodo.
@@ -331,7 +486,7 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
   for (var i = 0; i < lines.length; i++) {
     if (roomLine.contains(i)) continue;
     final t = lines[i].text;
-    if (parseArea(t) != null || parseDims(t) != null) cands.add(i);
+    if (parseAreaNearName(t) != null || parseDims(t) != null) cands.add(i);
   }
 
   // Pares (cômodo, candidato) do mais perto ao mais longe; cada linha
@@ -360,7 +515,7 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
   for (final (_, a, c) in pairs) {
     if (usedCand.contains(c)) continue;
     final t = lines[c].text;
-    final area = parseArea(t), dims = parseDims(t);
+    final area = parseAreaNearName(t), dims = parseDims(t);
     var used = false;
     if (area != null && !gotArea.contains(a)) {
       rooms[a].statedArea = area;
@@ -375,6 +530,8 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
     }
     if (used) usedCand.add(c);
   }
+
+  _dropDetailCopies(rooms);
 
   // Nomes repetidos sem número ganham número: Quarto, Quarto -> Quarto 1, 2.
   final count = <String, int>{};
@@ -392,6 +549,41 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
   return rooms;
 }
 
+/// Tira as cópias de um cômodo desenhadas num detalhe ampliado ao lado da
+/// planta (mesmo nome e mesma área, longe dos outros cômodos). Cômodos
+/// gêmeos de verdade (dois quartos iguais) ficam, porque estão no meio dos
+/// outros.
+void _dropDetailCopies(List<FoundRoom> rooms) {
+  if (rooms.length < 3) return;
+  double median(List<double> v) {
+    final s = [...v]..sort();
+    return s[s.length ~/ 2];
+  }
+
+  final mx = median([for (final r in rooms) r.cx]);
+  final my = median([for (final r in rooms) r.cy]);
+  double dist(FoundRoom r) => math.sqrt(
+      (r.cx - mx) * (r.cx - mx) + (r.cy - my) * (r.cy - my));
+  String key(FoundRoom r) =>
+      '${r.name}|${r.area?.toStringAsFixed(2) ?? '-'}';
+  final groups = <String, List<FoundRoom>>{};
+  for (final r in rooms) {
+    (groups[key(r)] ??= []).add(r);
+  }
+  // Candidatas: as cópias mais longe do meio, em cada grupo.
+  final cands = <FoundRoom>{};
+  for (final g in groups.values) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => dist(a).compareTo(dist(b)));
+    cands.addAll(g.skip(1));
+  }
+  if (cands.isEmpty) return;
+  final core = [for (final r in rooms) if (!cands.contains(r)) dist(r)];
+  if (core.isEmpty) return;
+  final far = core.reduce(math.max) * 1.2;
+  rooms.removeWhere((r) => cands.contains(r) && dist(r) > far);
+}
+
 // ---------------------------------------------------------------------------
 // Escala pelas linhas de cota
 // ---------------------------------------------------------------------------
@@ -399,7 +591,10 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
 /// Imagem em tons de cinza (0 = preto, 255 = branco).
 class GrayImage {
   GrayImage(this.width, this.height, this.pixels, {int? threshold})
-      : threshold = threshold ?? otsu(pixels);
+      : threshold = threshold ?? autoThreshold(pixels),
+        _local = threshold == null && !_isClean(pixels)
+            ? _localMean(pixels, width, height)
+            : null;
 
   final int width, height;
   final Uint8List pixels;
@@ -407,12 +602,104 @@ class GrayImage {
   /// Abaixo deste valor o pixel conta como traço (linha, texto).
   final int threshold;
 
+  /// Foto do papel: média da vizinhança de cada pixel. Um pixel bem mais
+  /// escuro que a vizinhança também é traço (linha fina na parte clara
+  /// ou na sombra da folha).
+  final Uint8List? _local;
+
+  /// Quanto mais escuro que a vizinhança um pixel tem que ser.
+  static const int _localDelta = 14;
+
   bool dark(int x, int y) {
     if (x < 0 || y < 0 || x >= width || y >= height) return false;
-    return pixels[y * width + x] < threshold;
+    return isInk(y * width + x);
   }
 
-  /// Limiar automático (método de Otsu), bom para PDF e para foto.
+  /// Metade do tamanho, ficando com o pixel mais escuro de cada 2 × 2
+  /// (as linhas finas não somem).
+  GrayImage half() {
+    final hw = width ~/ 2, hh = height ~/ 2;
+    final out = Uint8List(hw * hh);
+    for (var y = 0; y < hh; y++) {
+      for (var x = 0; x < hw; x++) {
+        final i = 2 * y * width + 2 * x;
+        var m = pixels[i];
+        if (pixels[i + 1] < m) m = pixels[i + 1];
+        if (pixels[i + width] < m) m = pixels[i + width];
+        if (pixels[i + width + 1] < m) m = pixels[i + width + 1];
+        out[y * hw + x] = m;
+      }
+    }
+    return GrayImage(hw, hh, out);
+  }
+
+  /// O pixel [i] (índice na imagem) é traço.
+  bool isInk(int i) {
+    final v = pixels[i];
+    if (v < threshold) return true;
+    final l = _local;
+    return l != null && v + _localDelta < l[i];
+  }
+
+  static bool _isClean(Uint8List px) {
+    if (px.isEmpty) return true;
+    var white = 0;
+    for (final v in px) {
+      if (v >= 250) white++;
+    }
+    return white >= px.length * 0.75;
+  }
+
+  /// Média numa janela de 31 × 31 pixels: somas por linha (16 bits) e
+  /// depois por coluna, com pouca memória.
+  static Uint8List _localMean(Uint8List px, int w, int h) {
+    const r = 15;
+    final rowSum = Uint16List(w * h); // até 31 × 255 = 7905
+    for (var y = 0; y < h; y++) {
+      final o = y * w;
+      var acc = 0;
+      for (var x = 0; x <= math.min(r, w - 1); x++) {
+        acc += px[o + x];
+      }
+      for (var x = 0; x < w; x++) {
+        rowSum[o + x] = acc;
+        final add = x + r + 1, drop = x - r;
+        if (add < w) acc += px[o + add];
+        if (drop >= 0) acc -= px[o + drop];
+      }
+    }
+    final out = Uint8List(w * h);
+    for (var x = 0; x < w; x++) {
+      final cw = math.min(x + r, w - 1) - math.max(0, x - r) + 1;
+      var acc = 0;
+      for (var y = 0; y <= math.min(r, h - 1); y++) {
+        acc += rowSum[y * w + x];
+      }
+      for (var y = 0; y < h; y++) {
+        final ch = math.min(y + r, h - 1) - math.max(0, y - r) + 1;
+        out[y * w + x] = acc ~/ (cw * ch);
+        final add = y + r + 1, drop = y - r;
+        if (add < h) acc += rowSum[add * w + x];
+        if (drop >= 0) acc -= rowSum[drop * w + x];
+      }
+    }
+    return out;
+  }
+
+  /// Limiar para esta imagem. Planta digital (PDF ou imagem exportada):
+  /// fundo branco limpo, e as linhas de cota finíssimas viram um cinza
+  /// claro ao reduzir a imagem; aí tudo o que não é branco conta como
+  /// traço. Foto do papel: limiar automático de Otsu.
+  static int autoThreshold(Uint8List px) {
+    if (px.isEmpty) return 128;
+    var white = 0;
+    for (final v in px) {
+      if (v >= 250) white++;
+    }
+    if (white >= px.length * 0.75) return 246;
+    return otsu(px);
+  }
+
   static int otsu(Uint8List px) {
     final hist = List<int>.filled(256, 0);
     for (final v in px) {
@@ -491,13 +778,12 @@ _Cota? _measureCota(GrayImage g, OcrLine l, double value, double s) {
     if (start < 0) continue;
 
     // Marca de ponta (tracinho, seta ou linha de chamada) cruzando a cota.
+    // Testa vários tamanhos: o tracinho pode ser bem menor que as letras.
     bool mark(int u) {
-      if (dark(u, w - probe) && dark(u, w + probe)) return true;
-      if (dark(u - probe, w - probe) && dark(u + probe, w + probe)) {
-        return true;
-      }
-      if (dark(u - probe, w + probe) && dark(u + probe, w - probe)) {
-        return true;
+      for (var p = 2; p <= probe; p++) {
+        if (dark(u, w - p) && dark(u, w + p)) return true;
+        if (dark(u - p, w - p) && dark(u + p, w + p)) return true;
+        if (dark(u - p, w + p) && dark(u + p, w - p)) return true;
       }
       return false;
     }
@@ -550,9 +836,10 @@ _Cota? _measureCota(GrayImage g, OcrLine l, double value, double s) {
 /// [imageScale] = largura da imagem cinza / largura da imagem do OCR
 /// (a imagem cinza pode ser reduzida para ir mais rápido).
 FoundScale? findScale(List<OcrLine> lines, GrayImage g,
-    {double imageScale = 1}) {
+    {double imageScale = 1, Set<OcrLine> skip = const {}}) {
   final cotas = <_Cota>[];
   for (final l in lines) {
+    if (skip.contains(l)) continue;
     final v = parseMeasure(l.text);
     if (v == null) continue;
     final c = _measureCota(g, l, v, imageScale);
@@ -606,14 +893,44 @@ PlanReading readPlan(List<OcrLine> lines,
       if (parseMeasure(l.text) case final double v) v
   ];
   double? total;
+  var totalPrio = 0;
   for (final l in lines) {
     final t = parseStatedTotal(l.text);
-    if (t != null && (total == null || t > total)) total = t;
+    if (t == null) continue;
+    final prio = statedTotalPriority(l.text);
+    if (prio > totalPrio || (prio == totalPrio && t > total!)) {
+      total = t;
+      totalPrio = prio;
+    }
   }
-  final scale =
-      gray == null ? null : findScale(lines, gray, imageScale: imageScale);
+  // Texto logo abaixo (ou acima) do nome de um cômodo é a área dele, não
+  // uma cota (na foto, "5,47 m²" pode virar "5.47m").
+  final skip = <OcrLine>{};
+  for (final l in lines) {
+    if (matchRoomName(l.text) == null) continue;
+    final reach = math.max(l.letter, 4.0) * 3;
+    for (final o in lines) {
+      if (identical(o, l)) continue;
+      final dx = (o.cx - l.cx).abs(), dy = (o.cy - l.cy).abs();
+      if (dy <= reach && dx <= math.max(l.width, o.width)) skip.add(o);
+    }
+  }
+  final scale = gray == null
+      ? null
+      : findScale(lines, gray, imageScale: imageScale, skip: skip);
+  // Sem cotas confiáveis: tenta pelas áreas escritas dos cômodos.
+  final byAreas = gray != null && (scale == null || !scale.confident)
+      ? scaleByAreas(gray, lines, rooms, imageScale: imageScale)
+      : null;
   return PlanReading(
-      rooms: rooms, scale: scale, measures: measures, statedTotal: total);
+      rooms: rooms,
+      scale: scale,
+      measures: measures,
+      statedTotal: total,
+      lines: lines,
+      gray: gray,
+      imageScale: imageScale,
+      areaScale: byAreas);
 }
 
 /// Posição de cada cômodo na planta (metros), centrado no nome escrito.
@@ -641,4 +958,659 @@ List<(FoundRoom, double x, double y, double w, double l)> layoutRooms(
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Contorno de cada cômodo na imagem
+// ---------------------------------------------------------------------------
+
+/// Retângulo na imagem, em pixels da imagem original.
+class PxRect {
+  const PxRect(this.left, this.top, this.right, this.bottom);
+
+  final double left, top, right, bottom;
+
+  double get width => right - left;
+  double get height => bottom - top;
+  double get cx => (left + right) / 2;
+  double get cy => (top + bottom) / 2;
+
+  /// Retângulo com os cantos em qualquer ordem.
+  factory PxRect.fromPoints(double x0, double y0, double x1, double y1) =>
+      PxRect(math.min(x0, x1), math.min(y0, y1), math.max(x0, x1),
+          math.max(y0, y1));
+
+  /// Área real, em m², com a escala da planta.
+  double areaM2(double metersPerPixel) =>
+      width * height * metersPerPixel * metersPerPixel;
+
+  bool contains(double x, double y) =>
+      x >= left && x <= right && y >= top && y <= bottom;
+
+  PxRect shift(double dx, double dy) =>
+      PxRect(left + dx, top + dy, right + dx, bottom + dy);
+
+  @override
+  String toString() =>
+      'PxRect(${left.round()}, ${top.round()} - ${right.round()}, ${bottom.round()})';
+}
+
+/// Metade do vão mais largo que é "fechado" para o piso não vazar: portas
+/// de até 1,00 m (com folga para a porta de entrada de 0,90 m).
+const double kDoorHalfM = 0.5;
+
+/// Acha o contorno de cada cômodo na imagem a partir do ponto [seeds]
+/// (o centro do nome escrito, em pixels da imagem original).
+///
+/// Como funciona: o texto é apagado, os traços (paredes) são engrossados
+/// em [kDoorHalfM] para fechar os vãos das portas e o piso é "pintado" a
+/// partir do nome até bater nas paredes. O retângulo que envolve a parte
+/// pintada, devolvido à espessura original, é o cômodo de parede a parede.
+///
+/// Devolve `null` para o cômodo quando não dá para confiar: o piso vazou
+/// para fora da casa, ficou pequeno demais ou é o mesmo de outro nome
+/// (sala e cozinha integradas, por exemplo).
+List<PxRect?> findRoomRects(
+  GrayImage g,
+  List<OcrLine> lines,
+  List<(double, double)> seeds, {
+  required double metersPerPixel,
+  double imageScale = 1,
+  List<double?>? expectedAreas,
+  List<PxRect?>? wallToWall,
+  bool wallToWallOnly = false,
+}) {
+  final w = g.width, h = g.height, n = w * h;
+  final out = List<PxRect?>.filled(seeds.length, null);
+  if (seeds.isEmpty || n == 0 || metersPerPixel <= 0) return out;
+  final grayMpp = metersPerPixel / imageScale;
+  final r = (kDoorHalfM / grayMpp).ceil().clamp(1, 120) + 1;
+
+  // Traços escuros, sem o texto.
+  final ink = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    if (g.isInk(i)) ink[i] = 1;
+  }
+  for (final l in lines) {
+    final pad = math.max(2.0, l.letter * imageScale * 0.3);
+    final x0 = math.max(0, (l.left * imageScale - pad).floor());
+    final x1 = math.min(w - 1, (l.right * imageScale + pad).ceil());
+    final y0 = math.max(0, (l.top * imageScale - pad).floor());
+    final y1 = math.min(h - 1, (l.bottom * imageScale + pad).ceil());
+    for (var y = y0; y <= y1; y++) {
+      ink.fillRange(y * w + x0, y * w + x1 + 1, 0);
+    }
+  }
+
+  // Três jeitos de achar as paredes, do mais preciso ao mais tolerante.
+  // Cada cômodo fica com o primeiro que der certo; se a planta escreve a
+  // área, o contorno tem que chegar perto dela (senão vale o próximo).
+  //
+  // A: só os traços grossos (paredes; linhas finas de móveis, cotas e
+  //    eixos somem), com as paredes "emendadas" na direção delas por cima
+  //    de portas e janelas de até 1,70 m. Não engrossa para dentro do
+  //    cômodo, então o contorno sai de parede a parede.
+  // B: traços grossos engrossados para fechar portas de até 1,00 m.
+  // C: todos os traços engrossados (paredes desenhadas com duas linhas
+  //    finas).
+  final e = (0.035 / grayMpp).round().clamp(1, 20);
+  final thick = _dilate(_erode(ink, w, h, e), w, h, e);
+  final small = math.max(1, (0.05 / grayMpp).round());
+  Uint8List? wallsA;
+  Uint8List makeA() => wallsA ??= _dilate(
+      _bridge(thick, w, h, (0.5 / grayMpp).round(), (1.7 / grayMpp).round()),
+      w,
+      h,
+      small);
+  final passes = <(Uint8List Function(), int)>[
+    (makeA, small),
+    (() => _dilate(thick, w, h, r), r),
+    (() => _dilate(ink, w, h, r), r),
+  ];
+  final best = List<double>.filled(seeds.length, double.infinity);
+  for (final (make, grow) in passes) {
+    final pending = [
+      for (var k = 0; k < seeds.length; k++)
+        if (out[k] == null || best[k] > _areaTolerance) k
+    ];
+    if (pending.isEmpty) break;
+    final got = List<PxRect?>.filled(seeds.length, null);
+    _fillRooms(
+        make(), w, h, seeds, imageScale, grow, grayMpp, got, expectedAreas);
+    // Contornos de parede a parede do jeito A, sem filtro pela área escrita
+    // (para conferir a escala pelas áreas).
+    if (wallToWall != null && identical(make, passes.first.$1)) {
+      for (var k = 0; k < seeds.length && k < wallToWall.length; k++) {
+        wallToWall[k] = got[k];
+      }
+      if (wallToWallOnly) return out;
+    }
+    for (final k in pending) {
+      final rect = got[k];
+      if (rect == null) continue;
+      final exp = expectedAreas != null && k < expectedAreas.length
+          ? expectedAreas[k]
+          : null;
+      final diff = exp == null || exp <= 0
+          ? 0.0
+          : (rect.areaM2(metersPerPixel) - exp).abs() / exp;
+      if (diff < best[k]) {
+        best[k] = diff;
+        out[k] = rect;
+      }
+    }
+  }
+  // Contorno muito diferente da área escrita é pior que nenhum.
+  for (var k = 0; k < seeds.length; k++) {
+    if (out[k] != null && best[k] > _areaReject) out[k] = null;
+  }
+  // Áreas abertas (varanda, serviço, garagem): usa as paredes que existem
+  // e completa o lado aberto até dar a área escrita.
+  for (var k = 0; k < seeds.length; k++) {
+    if (out[k] != null || expectedAreas == null || k >= expectedAreas.length) {
+      continue;
+    }
+    final exp = expectedAreas[k];
+    if (exp == null || exp <= 0) continue;
+    out[k] = _openArea(makeA(), w, h, seeds[k].$1 * imageScale,
+        seeds[k].$2 * imageScale, exp, grayMpp, small, imageScale);
+  }
+  return out;
+}
+
+/// Contorno de uma área aberta com área escrita [area] (m²): a partir do
+/// nome, olha para os quatro lados (vários "raios" paralelos, mediana) até
+/// achar parede, numa distância de até 1,6 × o lado do quadrado com essa
+/// área. Lado sem parede é aberto: encolhe por ele até a área bater.
+/// `null` se não achar nenhuma parede (nada para se apoiar).
+PxRect? _openArea(Uint8List wall, int w, int h, double sx, double sy,
+    double area, double gm, int grow, double imageScale) {
+  final reach = (1.6 * math.sqrt(area) / gm).round();
+  final step = math.max(1, (0.15 / gm).round());
+  final cx = sx.round(), cy = sy.round();
+  if (cx < 0 || cy < 0 || cx >= w || cy >= h) return null;
+
+  /// Distância até a parede andando (dx, dy) a partir de (x, y), ou null.
+  int? ray(int x, int y, int dx, int dy) {
+    for (var d = 1; d <= reach; d++) {
+      final nx = x + dx * d, ny = y + dy * d;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) return null;
+      if (wall[ny * w + nx] != 0) return d;
+    }
+    return null;
+  }
+
+  // Os raios saem de uma faixa em volta do nome (o nome pode estar perto
+  // da ponta de uma parede, como numa varanda entre dois quartos).
+  final spread = (0.8 * math.sqrt(area) / 2 / gm).round();
+  int? side(int dx, int dy) {
+    final hits = <int>[];
+    var total = 0;
+    for (var o = -spread; o <= spread; o += step) {
+      final x = dx == 0 ? cx + o : cx;
+      final y = dy == 0 ? cy + o : cy;
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      if (wall[y * w + x] != 0) continue; // começa em cima de parede
+      total++;
+      final r = ray(x, y, dx, dy);
+      if (r != null) hits.add(r);
+    }
+    // Fechado se pelo menos 30% dos raios acharam parede.
+    if (total == 0 || hits.length < math.max(2, (total * 0.3).ceil())) {
+      return null;
+    }
+    hits.sort();
+    return hits[hits.length ~/ 2];
+  }
+
+  var l = side(-1, 0), r = side(1, 0), t = side(0, -1), b = side(0, 1);
+  if (l == null && r == null && t == null && b == null) return null;
+  final target = area / (gm * gm);
+  // Se os lados "fechados" dão uma área bem maior que a escrita, o mais
+  // longe deles não é parede do cômodo (é outra coisa do desenho): abre.
+  if (l != null && r != null && t != null && b != null) {
+    final ww = l + r, hh = t + b;
+    final far = [(l, 0), (r, 1), (t, 2), (b, 3)]
+      ..sort((p, q) => q.$1.compareTo(p.$1));
+    if (ww * hh > target * 1.15) {
+      switch (far.first.$2) {
+        case 0:
+          l = null;
+        case 1:
+          r = null;
+        case 2:
+          t = null;
+        default:
+          b = null;
+      }
+    }
+  }
+  var x0 = l == null ? (cx - reach).toDouble() : (cx - l + 1 - grow).toDouble();
+  var x1 = r == null ? (cx + reach).toDouble() : (cx + r + grow).toDouble();
+  var y0 = t == null ? (cy - reach).toDouble() : (cy - t + 1 - grow).toDouble();
+  var y1 = b == null ? (cy + reach).toDouble() : (cy + b + grow).toDouble();
+  final now = (x1 - x0) * (y1 - y0);
+  if (now <= 0) return null;
+  final openX = l == null || r == null, openY = t == null || b == null;
+  double newW = x1 - x0, newH = y1 - y0;
+  if (openY && !openX) {
+    newH = target / newW;
+  } else if (openX && !openY) {
+    newW = target / newH;
+  } else if (openX && openY) {
+    final f = math.sqrt(target / now);
+    newW *= f;
+    newH *= f;
+  }
+  // Encolhe pelo lado aberto (o fechado fica na parede); com os dois
+  // lados abertos, centraliza no nome.
+  double place(double a, double bEnd, bool openA, bool openB, double size,
+      double c) {
+    if (openA && !openB) return bEnd - size;
+    if (openB && !openA) return a;
+    final lo = math.min(a, bEnd - size), hi = math.max(a, bEnd - size);
+    return (c - size / 2).clamp(lo, hi);
+  }
+
+  x0 = place(x0, x1, l == null, r == null, newW, sx);
+  x1 = x0 + newW;
+  y0 = place(y0, y1, t == null, b == null, newH, sy);
+  y1 = y0 + newH;
+  return PxRect(math.max(0, x0) / imageScale, math.max(0, y0) / imageScale,
+      math.min(w.toDouble(), x1) / imageScale,
+      math.min(h.toDouble(), y1) / imageScale);
+}
+
+/// Diferença de área aceita sem tentar outro jeito (20%).
+const double _areaTolerance = 0.20;
+
+/// Diferença a partir da qual o contorno é descartado (45%).
+const double _areaReject = 0.45;
+
+/// Emenda as paredes na direção delas: numa linha (ou coluna), dois
+/// trechos de parede separados por até [maxGap] pixels viram um só, desde
+/// que um dos dois seja comprido ([minRun] pixels, ou seja, parede nessa
+/// direção, e não a espessura de uma parede atravessada).
+Uint8List _bridge(Uint8List m, int w, int h, int minRun, int maxGap) {
+  final out = Uint8List.fromList(m);
+  void scan(int count, int len, int Function(int c, int i) at) {
+    for (var c = 0; c < count; c++) {
+      var prevEnd = -1, prevLen = 0, i = 0;
+      while (i < len) {
+        if (m[at(c, i)] == 0) {
+          i++;
+          continue;
+        }
+        final start = i;
+        while (i < len && m[at(c, i)] != 0) {
+          i++;
+        }
+        final runLen = i - start;
+        if (prevEnd >= 0) {
+          final gap = start - prevEnd;
+          if (gap <= maxGap && (prevLen >= minRun || runLen >= minRun)) {
+            for (var j = prevEnd; j < start; j++) {
+              out[at(c, j)] = 1;
+            }
+          }
+        }
+        prevEnd = i;
+        prevLen = runLen;
+      }
+    }
+  }
+
+  scan(h, w, (y, x) => y * w + x); // paredes horizontais
+  scan(w, h, (x, y) => y * w + x); // paredes verticais
+  return out;
+}
+
+/// Engrossa a máscara em [r] pixels (quadrado), com somas acumuladas.
+Uint8List _dilate(Uint8List m, int w, int h, int r) =>
+    _window(_window(m, w, h, r, true, false), w, h, r, false, false);
+
+/// Afina a máscara em [r] pixels: só fica o que tem traço em volta todo.
+Uint8List _erode(Uint8List m, int w, int h, int r) =>
+    _window(_window(m, w, h, r, true, true), w, h, r, false, true);
+
+/// Passa uma janela de 2r+1 pixels nas linhas ([rows]) ou colunas.
+/// [all]: todos os pixels da janela marcados (afinar) ou algum (engrossar).
+Uint8List _window(Uint8List m, int w, int h, int r, bool rows, bool all) {
+  final out = Uint8List(w * h);
+  final len = rows ? w : h, count = rows ? h : w;
+  final acc = Int32List(len + 1);
+  for (var c = 0; c < count; c++) {
+    int at(int i) => rows ? c * w + i : i * w + c;
+    for (var i = 0; i < len; i++) {
+      acc[i + 1] = acc[i] + m[at(i)];
+    }
+    for (var i = 0; i < len; i++) {
+      final a = math.max(0, i - r), b = math.min(len, i + r + 1);
+      final s = acc[b] - acc[a];
+      if (all ? s == b - a : s > 0) out[at(i)] = 1;
+    }
+  }
+  return out;
+}
+
+/// Pinta o piso a partir de cada nome sobre a máscara de paredes [wall]
+/// e grava em [out] os contornos confiáveis.
+void _fillRooms(Uint8List wall, int w, int h, List<(double, double)> seeds,
+    double imageScale, int r, double grayMpp, List<PxRect?> out,
+    [List<double?>? expected]) {
+  final n = w * h;
+  final label = Int32List(n); // 0 = ainda não pintado
+  final queue = Int32List(n);
+  final regionOf = List<int>.filled(seeds.length, 0);
+  final rects = <int, (int, int, int, int, int, bool)>{};
+  var nextLabel = 0;
+  final minArea = 0.8 / (grayMpp * grayMpp);
+  for (var k = 0; k < seeds.length; k++) {
+    final sx = (seeds[k].$1 * imageScale).round();
+    final sy = (seeds[k].$2 * imageScale).round();
+    final start = _nearestFree(wall, w, h, sx, sy, math.max(3 * r, 20));
+    if (start == null) continue;
+    final already = label[start];
+    if (already != 0) {
+      regionOf[k] = already;
+      continue;
+    }
+    final id = ++nextLabel;
+    regionOf[k] = id;
+    var head = 0, tail = 0;
+    queue[tail++] = start;
+    label[start] = id;
+    var minX = w, minY = h, maxX = -1, maxY = -1, count = 0;
+    var leaked = false;
+    while (head < tail) {
+      final i = queue[head++];
+      final x = i % w, y = i ~/ w;
+      count++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (x == 0 || y == 0 || x == w - 1 || y == h - 1) leaked = true;
+      if (x > 0 && wall[i - 1] == 0 && label[i - 1] == 0) {
+        label[i - 1] = id;
+        queue[tail++] = i - 1;
+      }
+      if (x < w - 1 && wall[i + 1] == 0 && label[i + 1] == 0) {
+        label[i + 1] = id;
+        queue[tail++] = i + 1;
+      }
+      if (y > 0 && wall[i - w] == 0 && label[i - w] == 0) {
+        label[i - w] = id;
+        queue[tail++] = i - w;
+      }
+      if (y < h - 1 && wall[i + w] == 0 && label[i + w] == 0) {
+        label[i + w] = id;
+        queue[tail++] = i + w;
+      }
+    }
+    // Vazou, ou é grande demais para um cômodo (pegou a moldura da folha).
+    final m2 = count * grayMpp * grayMpp;
+    rects[id] =
+        (minX, minY, maxX, maxY, count, leaked || count > n * 0.3 || m2 > 200);
+  }
+
+  final uses = <int, List<int>>{};
+  for (var k = 0; k < seeds.length; k++) {
+    final id = regionOf[k];
+    if (id != 0) (uses[id] ??= []).add(k);
+  }
+  // Dois nomes no mesmo ambiente (cozinha e sala integradas, com uma
+  // parede parcial entre elas): divide pela linha da parede parcial.
+  for (final e in uses.entries) {
+    if (e.value.length != 2) continue;
+    final (minX, minY, maxX, maxY, _, bad) = rects[e.key]!;
+    if (bad) continue;
+    final [a, b] = e.value;
+    final split = _splitShared(
+        wall,
+        w,
+        h,
+        (minX, minY, maxX, maxY),
+        (seeds[a].$1 * imageScale, seeds[a].$2 * imageScale),
+        (seeds[b].$1 * imageScale, seeds[b].$2 * imageScale),
+        expected == null ? null : expected[a],
+        expected == null ? null : expected[b],
+        grayMpp);
+    if (split == null) continue;
+    for (final (k, (x0, y0, x1, y1)) in [(a, split.$1), (b, split.$2)]) {
+      out[k] = PxRect(math.max(0, x0 - r) / imageScale,
+          math.max(0, y0 - r) / imageScale,
+          math.min(w, x1 + 1 + r) / imageScale,
+          math.min(h, y1 + 1 + r) / imageScale);
+    }
+  }
+
+  for (var k = 0; k < seeds.length; k++) {
+    final id = regionOf[k];
+    if (id == 0 || uses[id]!.length != 1) continue;
+    final (minX, minY, maxX, maxY, count, bad) = rects[id]!;
+    if (bad) continue;
+    // O piso pintado ficou r pixels longe de cada parede: devolve.
+    final x0 = math.max(0, minX - r), y0 = math.max(0, minY - r);
+    final x1 = math.min(w, maxX + 1 + r), y1 = math.min(h, maxY + 1 + r);
+    if ((x1 - x0) * (y1 - y0) < minArea || count < minArea * 0.2) continue;
+    out[k] = PxRect(x0 / imageScale, y0 / imageScale, x1 / imageScale,
+        y1 / imageScale);
+  }
+}
+
+/// Divide o ambiente [box] (pixels livres, cinza) em dois, pela faixa de
+/// parede parcial que fica entre os dois nomes. Com as áreas escritas, fica
+/// com a faixa mais perto da divisão que dá essas áreas; sem faixa de
+/// parede, divide pelas áreas. Devolve os dois retângulos (na ordem dos
+/// nomes) ou `null`.
+((int, int, int, int), (int, int, int, int))? _splitShared(
+    Uint8List wall,
+    int w,
+    int h,
+    (int, int, int, int) box,
+    (double, double) pa,
+    (double, double) pb,
+    double? areaA,
+    double? areaB,
+    double grayMpp) {
+  final (x0, y0, x1, y1) = box;
+  final bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  final dx = (pa.$1 - pb.$1).abs() / bw, dy = (pa.$2 - pb.$2).abs() / bh;
+  final horizontal = dy >= dx; // nomes um em cima do outro: corte em y
+  final lo = horizontal ? y0 : x0, hi = horizontal ? y1 : x1;
+  final across = horizontal ? bw : bh;
+  final ca = horizontal ? pa.$2 : pa.$1, cb = horizontal ? pb.$2 : pb.$1;
+  final first = ca <= cb; // o nome A fica antes do corte
+  final from = math.min(ca, cb).ceil(), to = math.max(ca, cb).floor();
+  if (to - from < 4) return null;
+
+  // Onde o corte daria as áreas escritas.
+  double? target;
+  if (areaA != null && areaB != null && areaA > 0 && areaB > 0) {
+    final aBefore = first ? areaA : areaB;
+    target = lo + (hi - lo + 1) * aBefore / (areaA + areaB);
+  }
+
+  // Faixas de parede parcial: linhas com parede em pelo menos 20% da
+  // largura do ambiente.
+  final bands = <(int, int)>[];
+  int? bandStart;
+  for (var t = from; t <= to; t++) {
+    var c = 0;
+    for (var u = horizontal ? x0 : y0; u <= (horizontal ? x1 : y1); u++) {
+      final i = horizontal ? t * w + u : u * w + t;
+      if (wall[i] != 0) c++;
+    }
+    final isWall = c >= across * 0.2;
+    if (isWall && bandStart == null) bandStart = t;
+    if (!isWall && bandStart != null) {
+      bands.add((bandStart, t - 1));
+      bandStart = null;
+    }
+  }
+  if (bandStart != null) bands.add((bandStart, to));
+
+  int cutA, cutB; // última linha do primeiro, primeira do segundo
+  if (bands.isNotEmpty) {
+    (int, int) pick = bands.first;
+    var bestD = double.infinity;
+    for (final bd in bands) {
+      final mid = (bd.$1 + bd.$2) / 2;
+      final d = target == null ? -(bd.$2 - bd.$1).toDouble() : (mid - target).abs();
+      if (d < bestD) {
+        bestD = d;
+        pick = bd;
+      }
+    }
+    cutA = pick.$1 - 1;
+    cutB = pick.$2 + 1;
+  } else if (target != null) {
+    // Sem parede: divide pelas áreas, com a espessura de uma parede fina.
+    final half = math.max(1, (0.06 / grayMpp).round());
+    cutA = target.round() - half;
+    cutB = target.round() + half;
+  } else {
+    return null;
+  }
+  if (cutA <= lo || cutB >= hi) return null;
+  final r1 = horizontal ? (x0, y0, x1, cutA) : (x0, y0, cutA, y1);
+  final r2 = horizontal ? (x0, cutB, x1, y1) : (cutB, y0, x1, y1);
+  return first ? (r1, r2) : (r2, r1);
+}
+
+/// Pixel livre (fora das paredes engrossadas) mais perto de (x, y).
+int? _nearestFree(Uint8List wall, int w, int h, int x, int y, int maxR) {
+  bool free(int a, int b) =>
+      a >= 0 && b >= 0 && a < w && b < h && wall[b * w + a] == 0;
+  if (free(x, y)) return y * w + x;
+  for (var d = 1; d <= maxR; d++) {
+    for (var i = -d; i <= d; i++) {
+      for (final (a, b) in [
+        (x + i, y - d),
+        (x + i, y + d),
+        (x - d, y + i),
+        (x + d, y + i),
+      ]) {
+        if (free(a, b)) return b * w + a;
+      }
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Escala pelas áreas escritas (quando as cotas não dão)
+// ---------------------------------------------------------------------------
+
+/// Escala achada pelas áreas escritas dos cômodos.
+class AreaScale {
+  const AreaScale({
+    required this.metersPerPixel,
+    required this.agreeing,
+    required this.example,
+    required this.exampleName,
+  });
+
+  /// Metros por pixel da imagem original.
+  final double metersPerPixel;
+
+  /// Quantos cômodos concordam (até 4% de diferença).
+  final int agreeing;
+
+  /// Contorno de parede a parede de um dos cômodos (o maior), para mostrar
+  /// a "régua" na tela.
+  final PxRect example;
+  final String exampleName;
+}
+
+/// Acha a escala sem cotas: testa escalas de 1,5 mm a 8 cm por pixel e
+/// fica com aquela em que as áreas escritas de pelo menos 3 cômodos batem
+/// com o tamanho deles no desenho (de parede a parede). Depois confere na
+/// imagem inteira. `null` se não achar uma escala em que 3 cômodos
+/// concordem.
+AreaScale? scaleByAreas(
+    GrayImage g, List<OcrLine> lines, List<FoundRoom> rooms,
+    {double imageScale = 1}) {
+  final withArea = [for (final r in rooms) if ((r.area ?? 0) > 0) r];
+  if (withArea.length < 3) return null;
+  final seeds = [for (final r in withArea) (r.cx, r.cy)];
+  final areas = [for (final r in withArea) r.area];
+
+  (double?, int, List<PxRect?>) tryAt(GrayImage img, double sc, double mpp) {
+    final raw = List<PxRect?>.filled(seeds.length, null);
+    findRoomRects(img, lines, seeds,
+        metersPerPixel: mpp,
+        imageScale: sc,
+        wallToWall: raw,
+        wallToWallOnly: true);
+    final (est, count) = scaleFromAreasCount([
+      for (var i = 0; i < seeds.length; i++) (areas[i], raw[i])
+    ]);
+    return (est, count, raw);
+  }
+
+  // Busca rápida na imagem pela metade.
+  final small = g.width > 1400 ? g.half() : g;
+  final sc = identical(small, g) ? imageScale : imageScale / 2;
+  double? best;
+  var bestCount = 0;
+  for (var mpp = 0.0015; mpp <= 0.08; mpp *= 1.3) {
+    final (est, count, _) = tryAt(small, sc, mpp);
+    if (est == null) continue;
+    if ((est - mpp).abs() / mpp > 0.2) continue; // não se sustenta
+    if (count > bestCount) {
+      best = est;
+      bestCount = count;
+    }
+  }
+  if (best == null) return null;
+  // Confere na imagem inteira.
+  final (fine, count, raw) = tryAt(g, imageScale, best);
+  if (fine == null || count < 3) return null;
+  if ((fine - best).abs() / best > 0.05) return null;
+  // O maior cômodo que concorda vira a "régua" mostrada na tela.
+  PxRect? ex;
+  var exName = '';
+  for (var i = 0; i < seeds.length; i++) {
+    final r = raw[i], a = areas[i];
+    if (r == null || a == null) continue;
+    final e = math.sqrt(a / (r.width * r.height));
+    if ((e - fine).abs() / fine > 0.04) continue;
+    if (ex == null || r.width * r.height > ex.width * ex.height) {
+      ex = r;
+      exName = withArea[i].name;
+    }
+  }
+  if (ex == null) return null;
+  return AreaScale(
+      metersPerPixel: fine,
+      agreeing: count,
+      example: ex,
+      exampleName: exName);
+}
+
+/// Escala pelas áreas escritas: cada cômodo com contorno de parede a
+/// parede e área escrita diz quantos metros vale um pixel (raiz da área ÷
+/// área do contorno em pixels). Devolve a mediana do maior grupo que
+/// concorda (até 4%) e o tamanho do grupo; a escala é `null` se menos de
+/// [minRooms] cômodos concordarem.
+(double?, int) scaleFromAreasCount(List<(double?, PxRect?)> rooms,
+    {int minRooms = 3}) {
+  final est = <double>[];
+  for (final (a, rect) in rooms) {
+    if (rect == null || a == null || a <= 0) continue;
+    final px = rect.width * rect.height;
+    if (px <= 0) continue;
+    est.add(math.sqrt(a / px));
+  }
+  if (est.isEmpty) return (null, 0);
+  var best = <double>[];
+  for (final e in est) {
+    final g = [for (final o in est) if ((o - e).abs() / e <= 0.04) o];
+    if (g.length > best.length) best = g;
+  }
+  if (best.length < minRooms) return (null, best.length);
+  best.sort();
+  return (best[best.length ~/ 2], best.length);
 }

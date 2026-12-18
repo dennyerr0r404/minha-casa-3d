@@ -5,7 +5,9 @@ import 'models.dart';
 /// - 1: versão 0.1.0 do app.
 /// - 2: versão 0.2.0 (portas e janelas, calculadora, cômodos em L, lista de
 ///   compras, gastos, raio-X, medidas na planta importada).
-const int kDataVersion = 2;
+/// - 3: versão 0.4.0 (tarefas da obra por fase e área construída lida da
+///   planta importada).
+const int kDataVersion = 3;
 
 Map<String, dynamic> _map(Object? v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -55,6 +57,12 @@ Map<String, dynamic> migrateProject(Map<String, dynamic> p, {int from = 1}) {
     out['shopping'] ??= <dynamic>[];
     out['expenses'] ??= <dynamic>[];
     out['marks'] ??= <dynamic>[];
+  }
+  if (from < 3) {
+    // Tarefas começam vazias; as fases do controle de gastos que o
+    // projeto já tinha ficam como estão (nada é renomeado).
+    out['tasks'] ??= <dynamic>[];
+    out['builtArea'] ??= null;
   }
   return out;
 }

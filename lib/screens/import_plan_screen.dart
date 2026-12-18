@@ -9,6 +9,7 @@ import '../models.dart';
 import '../pdf_import.dart';
 import '../plan_ocr.dart';
 import '../plan_reader.dart';
+import '../plan_review.dart';
 import '../store.dart';
 import '../ui.dart';
 import '../widgets/image_points_view.dart';
@@ -47,8 +48,12 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
   /// Resultado da leitura automática (cômodos e escala).
   PlanReading? _reading;
 
-  /// A escala atual veio das cotas (o usuário ainda não marcou pontos).
+  /// A escala atual veio da leitura (o usuário ainda não marcou pontos).
   bool _autoScale = false;
+
+  /// A escala automática veio das áreas escritas dos cômodos (e não das
+  /// cotas).
+  bool _areaScaleUsed = false;
 
   @override
   void initState() {
@@ -80,6 +85,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
     _pts.clear();
     _len = null;
     _autoScale = false;
+    _areaScaleUsed = false;
   }
 
   /// Lê a planta sozinho: texto (OCR, no próprio celular) e linhas de cota.
@@ -97,20 +103,41 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
     setState(() {
       _busy = null;
       _reading = r;
+      // Só usa a escala das cotas quando pelo menos duas concordam; sem
+      // isso, a das áreas escritas dos cômodos (a linha laranja vira a
+      // largura de um cômodo).
       final s = r?.scale;
-      if (s != null) {
+      final a = r?.areaScale;
+      if (s != null && s.confident) {
         _pts
           ..clear()
           ..add(Offset(s.ax, s.ay))
           ..add(Offset(s.bx, s.by));
         _len = s.valueM;
         _autoScale = true;
+      } else if (a != null) {
+        final ex = a.example;
+        _pts
+          ..clear()
+          ..add(Offset(ex.left, ex.top))
+          ..add(Offset(ex.right, ex.top));
+        _len = ex.width * a.metersPerPixel;
+        _autoScale = true;
+        _areaScaleUsed = true;
       }
     });
     final rooms = r?.rooms.where((x) => x.usable).length ?? 0;
     if (r == null) {
       showMessage(context,
           'Não deu para ler a planta sozinho. Marque uma medida conhecida.');
+    } else if (_areaScaleUsed) {
+      showMessage(context,
+          'Sem cotas legíveis: escala calculada pelas áreas de '
+          '${r.areaScale!.agreeing} cômodos. Confira a linha laranja.');
+    } else if (r.scale != null && !r.scale!.confident) {
+      showMessage(context,
+          'Achei só uma cota para a escala, sem outra para confirmar. Toque '
+          'nas duas pontas de uma medida conhecida.');
     } else if (r.scale == null && rooms == 0) {
       showMessage(context,
           'Não achei cotas legíveis. Marque uma medida conhecida.');
@@ -274,9 +301,11 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       return;
     }
     // Pelas cotas, usa a escala em que mais cotas concordam (mediana).
-    final mpp = _autoScale && _reading?.scale != null
-        ? _reading!.scale!.metersPerPixel
-        : _len! / px;
+    final mpp = !_autoScale
+        ? _len! / px
+        : _areaScaleUsed
+            ? _reading!.areaScale!.metersPerPixel
+            : _reading!.scale!.metersPerPixel;
     final current = store.current.background;
 
     if (widget.recalibrate && current != null) {
@@ -287,20 +316,22 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       return;
     }
 
-    // Cômodos achados na planta: confere antes de criar.
-    List<Room>? rooms;
-    final reading = _reading;
-    if (reading != null && reading.rooms.isNotEmpty) {
-      rooms = await Navigator.push<List<Room>>(
-          context,
-          MaterialPageRoute<List<Room>>(
-              builder: (_) => PlanReviewScreen(
-                  reading: reading,
-                  metersPerPixel: mpp,
-                  scaleFromCotas: _autoScale)));
-      // Voltou sem escolher: continua na calibração.
-      if (!mounted || rooms == null) return;
-    }
+    // Confere os cômodos antes de criar. Sem leitura (ou sem nada lido),
+    // abre no modo manual: desenhar cada cômodo sobre a planta.
+    final review = await Navigator.push<ReviewResult>(
+        context,
+        MaterialPageRoute<ReviewResult>(
+            builder: (_) => PlanReviewScreen(
+                file: _file!,
+                imageSize: _size!,
+                reading: _reading,
+                metersPerPixel: mpp,
+                scaleFromCotas: _autoScale && !_areaScaleUsed)));
+    // Voltou sem escolher: continua na calibração.
+    if (!mounted || review == null) return;
+    final rooms = review.rooms;
+    // Na conferência dá para trocar pela escala das áreas escritas.
+    final finalMpp = review.metersPerPixel ?? mpp;
 
     setState(() => _busy = 'Salvando a planta...');
     try {
@@ -309,19 +340,23 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
         path: path,
         widthPx: _size!.width,
         heightPx: _size!.height,
-        metersPerPixel: mpp,
+        metersPerPixel: finalMpp,
         sourceType: _sourceType,
         sourceName: _sourceName,
         page: _page,
       );
-      if (rooms != null && rooms.isNotEmpty) {
+      if (rooms.isNotEmpty) {
         store.current.rooms.addAll(rooms);
+      }
+      // Área construída lida: vai para o painel, a calculadora e o PDF.
+      if (review.builtArea != null) {
+        store.current.builtArea = review.builtArea;
       }
       // Planta e cômodos numa só alteração: um "desfazer" tira tudo.
       store.changed();
       // A planta anterior fica até a limpeza automática (para o desfazer).
       if (!mounted) return;
-      if (rooms != null && rooms.isNotEmpty) {
+      if (rooms.isNotEmpty) {
         final area = rooms.fold(0.0, (s, r) => s + r.area);
         showMessage(
             context,
@@ -399,7 +434,12 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       ]);
     } else {
       body = Column(children: [
-        StepBanner(_autoScale && ready
+        StepBanner(_autoScale && _areaScaleUsed && ready
+            ? 'Escala pelas áreas escritas: ${_reading!.areaScale!.agreeing} '
+                'cômodos concordam. A linha laranja é a largura de '
+                '${_reading!.areaScale!.exampleName} (${fmtNum(_len!)} m). '
+                'Se estiver errada, toque em dois pontos para refazer.'
+            : _autoScale && ready
             ? 'Escala achada pela cota de ${fmtNum(_len!)} m '
                 '(${_reading!.scale!.agreeing} de ${_reading!.scale!.measured} cotas concordam). '
                 'Confira a linha laranja. Se estiver errada, toque em dois pontos para refazer.'
@@ -445,7 +485,7 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
                     ? 'Salvar escala'
                     : found > 0
                         ? 'Conferir $found ${found == 1 ? 'cômodo' : 'cômodos'}'
-                        : 'Salvar e medir'),
+                        : 'Conferir cômodos'),
               ),
             ]),
           ),

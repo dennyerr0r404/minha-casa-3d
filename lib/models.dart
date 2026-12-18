@@ -909,6 +909,107 @@ class ShoppingItem {
       );
 }
 
+/// Fase da obra usada nas tarefas, na ordem em que acontecem.
+enum ObraStage {
+  fundacao('Fundação', ['fundac']),
+  estrutura('Estrutura', ['estrutur']),
+  alvenaria('Alvenaria', ['alvenar', 'parede']),
+  cobertura('Cobertura', ['cobert', 'telhad', 'telha']),
+  instalacoes(
+      'Instalações (elétrica e hidráulica)', ['instala', 'eletric', 'hidraul']),
+  reboco('Reboco', ['reboc']),
+  piso('Piso', ['piso', 'contrapiso', 'revestim']),
+  pintura('Pintura', ['pintur']),
+  acabamento('Acabamento', ['acabament']);
+
+  const ObraStage(this.label, this.keywords);
+  final String label;
+
+  /// Começos de nome (sem acento, minúsculo) que indicam esta fase nas
+  /// fases do controle de gastos.
+  final List<String> keywords;
+}
+
+/// Estado de uma tarefa da obra.
+enum TaskStatus {
+  pendente('Pendente'),
+  andamento('Em andamento'),
+  concluida('Concluída');
+
+  const TaskStatus(this.label);
+  final String label;
+}
+
+/// Tarefa da obra (ex.: "Concretar a sapata", "Passar os eletrodutos").
+class ObraTask {
+  ObraTask({
+    required this.id,
+    required this.title,
+    required this.stage,
+    required this.createdAt,
+    this.roomId,
+    this.due,
+    this.cost,
+    this.status = TaskStatus.pendente,
+    this.doneAt,
+    this.expenseId,
+    this.note = '',
+  });
+
+  final String id;
+  String title;
+  ObraStage stage;
+
+  /// Cômodo relacionado (opcional).
+  String? roomId;
+
+  /// Prazo (opcional).
+  DateTime? due;
+
+  /// Custo estimado em reais (opcional).
+  double? cost;
+  TaskStatus status;
+  final DateTime createdAt;
+
+  /// Quando foi concluída.
+  DateTime? doneAt;
+
+  /// Gasto real lançado ao concluir (para não lançar duas vezes).
+  String? expenseId;
+  String note;
+
+  bool get done => status == TaskStatus.concluida;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'stage': stage.name,
+        'roomId': roomId,
+        'due': due?.toIso8601String(),
+        'cost': cost,
+        'status': status.name,
+        'createdAt': createdAt.toIso8601String(),
+        'doneAt': doneAt?.toIso8601String(),
+        'expenseId': expenseId,
+        'note': note,
+      };
+
+  factory ObraTask.fromJson(Map<String, dynamic> j) => ObraTask(
+        id: j['id'] as String? ?? newId(),
+        title: j['title'] as String? ?? 'Tarefa',
+        stage: ObraStage.values.asNameMap()[j['stage']] ?? ObraStage.acabamento,
+        roomId: j['roomId'] as String?,
+        due: DateTime.tryParse(j['due'] as String? ?? ''),
+        cost: (j['cost'] as num?)?.toDouble(),
+        status: TaskStatus.values.asNameMap()[j['status']] ?? TaskStatus.pendente,
+        createdAt:
+            DateTime.tryParse(j['createdAt'] as String? ?? '') ?? DateTime.now(),
+        doneAt: DateTime.tryParse(j['doneAt'] as String? ?? ''),
+        expenseId: j['expenseId'] as String?,
+        note: j['note'] as String? ?? '',
+      );
+}
+
 class Project {
   Project({
     required this.id,
@@ -923,10 +1024,13 @@ class Project {
     List<ShoppingItem>? shopping,
     List<Expense>? expenses,
     List<InfraMark>? marks,
+    List<ObraTask>? tasks,
+    this.builtArea,
   })  : prices = prices ?? {},
         shopping = shopping ?? [],
         expenses = expenses ?? [],
-        marks = marks ?? [];
+        marks = marks ?? [],
+        tasks = tasks ?? [];
 
   final String id;
   String name;
@@ -952,6 +1056,27 @@ class Project {
 
   /// Marcações do raio-X da parede (canos, fios, gás).
   final List<InfraMark> marks;
+
+  /// Tarefas da obra, por fase.
+  final List<ObraTask> tasks;
+
+  /// Área construída lida da planta importada (quadro de áreas ou soma dos
+  /// cômodos), em m². `null` = sem planta lida.
+  double? builtArea;
+
+  /// Área construída para mostrar: a lida da planta ou, sem ela, a soma
+  /// dos cômodos existentes.
+  double get builtAreaShown {
+    final b = builtArea;
+    return b != null && b > 0 ? b : areaOf(Layer.existente);
+  }
+
+  ObraTask? taskById(String id) {
+    for (final t in tasks) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
 
   double get spentTotal => expenses.fold(0.0, (s, e) => s + e.amount);
 
@@ -1003,15 +1128,9 @@ class Project {
     return false;
   }
 
+  /// Fases de um projeto novo: as mesmas das tarefas da obra.
   static List<Phase> defaultPhases() => [
-        for (final n in const [
-          'Fundação',
-          'Paredes',
-          'Instalações (antes de fechar)',
-          'Reboco',
-          'Acabamento',
-        ])
-          Phase(id: newId(), name: n),
+        for (final st in ObraStage.values) Phase(id: newId(), name: st.label),
       ];
 
   factory Project.create(String name) => Project(
@@ -1078,6 +1197,8 @@ class Project {
         'shopping': shopping.map((i) => i.toJson()).toList(),
         'expenses': expenses.map((e) => e.toJson()).toList(),
         'marks': marks.map((m) => m.toJson()).toList(),
+        'tasks': tasks.map((t) => t.toJson()).toList(),
+        'builtArea': builtArea,
       };
 
   factory Project.fromJson(Map<String, dynamic> j) {
@@ -1107,6 +1228,8 @@ class Project {
       shopping: list('shopping').map(ShoppingItem.fromJson).toList(),
       expenses: list('expenses').map(Expense.fromJson).toList(),
       marks: list('marks').map(InfraMark.fromJson).toList(),
+      tasks: list('tasks').map(ObraTask.fromJson).toList(),
+      builtArea: (j['builtArea'] as num?)?.toDouble(),
     );
   }
 }

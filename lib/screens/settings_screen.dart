@@ -9,7 +9,7 @@ import '../ui.dart';
 import '../widgets/logo.dart';
 import 'guide_screen.dart';
 
-const kAppVersion = '0.3.0';
+const kAppVersion = '0.4.0';
 
 /// Ajustes e dados: lixeira, pontos de restauração, excluir projeto,
 /// apagar tudo e o guia.
@@ -255,6 +255,7 @@ IconData _kindIcon(TrashKind k) => switch (k) {
       TrashKind.gasto => Icons.payments_outlined,
       TrashKind.compra => Icons.shopping_cart_outlined,
       TrashKind.marcacao => Icons.plumbing,
+      TrashKind.tarefa => Icons.checklist,
     };
 
 class TrashScreen extends StatelessWidget {

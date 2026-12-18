@@ -279,6 +279,13 @@ class _ExportScreenState extends State<ExportScreen> {
             ],
             onChanged: (v) => setState(() => _scope = v ?? 'existente'),
           ),
+          if (p.builtArea != null) ...[
+            const SizedBox(height: 8),
+            Text(
+                'Área construída lida da planta: ${fmtNum(p.builtArea!, 2)} m² '
+                '(as quantidades abaixo saem das medidas de cada cômodo).',
+                style: TextStyle(color: kMuted, fontSize: 13)),
+          ],
           const SizedBox(height: 12),
           if (rooms.isEmpty)
             Text('Nenhum cômodo nesta seleção.',

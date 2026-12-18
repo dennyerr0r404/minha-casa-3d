@@ -7,7 +7,8 @@ enum TrashKind {
   foto('Foto'),
   gasto('Gasto'),
   compra('Item da lista de compras'),
-  marcacao('Marcação do raio-X');
+  marcacao('Marcação do raio-X'),
+  tarefa('Tarefa da obra');
 
   const TrashKind(this.label);
   final String label;
@@ -127,6 +128,7 @@ bool trashItemIsBack(List<Project> projects, TrashItem t) {
     TrashKind.gasto => p.expenses.any((r) => r.id == t.itemId),
     TrashKind.compra => p.shopping.any((r) => r.id == t.itemId),
     TrashKind.marcacao => p.marks.any((r) => r.id == t.itemId),
+    TrashKind.tarefa => p.tasks.any((r) => r.id == t.itemId),
     TrashKind.projeto => false,
   };
 }
@@ -173,6 +175,10 @@ Project restoreTrashItem(List<Project> projects, TrashItem t) {
       for (final ph in p.photos) {
         if (ids.contains(ph.id) && ph.roomId == null) ph.roomId = r.id;
       }
+      // Tarefas também.
+      for (final tk in p.tasks) {
+        if (ids.contains(tk.id) && tk.roomId == null) tk.roomId = r.id;
+      }
     case TrashKind.foto:
       final ph = PhotoPin.fromJson(_m(t.payload['item']));
       if (p.roomById(ph.roomId) == null) ph.roomId = null;
@@ -188,6 +194,11 @@ Project restoreTrashItem(List<Project> projects, TrashItem t) {
       p.shopping.add(ShoppingItem.fromJson(_m(t.payload['item'])));
     case TrashKind.marcacao:
       p.marks.add(InfraMark.fromJson(_m(t.payload['item'])));
+    case TrashKind.tarefa:
+      final task = ObraTask.fromJson(_m(t.payload['item']));
+      if (p.roomById(task.roomId) == null) task.roomId = null;
+      final at = (t.payload['index'] as num?)?.toInt() ?? p.tasks.length;
+      p.tasks.insert(at.clamp(0, p.tasks.length), task);
     case TrashKind.projeto:
       break;
   }

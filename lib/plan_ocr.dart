@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import 'plan_reader.dart';
+import 'plan_review.dart';
 
 /// Lado maior da imagem cinza usada para achar as linhas de cota.
 const int kGrayMaxSide = 2400;
@@ -83,4 +84,55 @@ PlanReading _analyze(_Job j) {
   }
   return readPlan(j.lines,
       gray: GrayImage(j.width, j.height, g), imageScale: j.scale);
+}
+
+class _RectJob {
+  _RectJob(this.gray, this.lines, this.seeds, this.expected, this.mpp,
+      this.scale);
+  final GrayImage gray;
+  final List<OcrLine> lines;
+  final List<(double, double)> seeds;
+  final List<double?> expected;
+  final double mpp, scale;
+}
+
+/// Contornos dos cômodos e a escala que as áreas escritas indicam.
+typedef RoomRects = ({List<PxRect?> rects, double? scaleFromAreas});
+
+RoomRects _rects(_RectJob j) {
+  final w2w = List<PxRect?>.filled(j.seeds.length, null);
+  final rects = findRoomRects(j.gray, j.lines, j.seeds,
+      metersPerPixel: j.mpp,
+      imageScale: j.scale,
+      expectedAreas: j.expected,
+      wallToWall: w2w);
+  return (
+    rects: rects,
+    scaleFromAreas: scaleFromAreas([
+      for (var i = 0; i < j.seeds.length; i++) (j.expected[i], w2w[i])
+    ]),
+  );
+}
+
+/// Contorno de cada cômodo lido, com a escala confirmada, e a escala que
+/// as áreas escritas indicam (para conferir). Roda fora da tela. Sem a
+/// imagem cinza (leitura vazia), devolve tudo `null`.
+Future<RoomRects> detectRoomRects(
+    PlanReading reading, double metersPerPixel) async {
+  final g = reading.gray;
+  if (g == null || reading.rooms.isEmpty) {
+    return (
+      rects: List<PxRect?>.filled(reading.rooms.length, null),
+      scaleFromAreas: null,
+    );
+  }
+  return compute(
+      _rects,
+      _RectJob(
+          g,
+          reading.lines,
+          [for (final r in reading.rooms) (r.cx, r.cy)],
+          [for (final r in reading.rooms) r.area],
+          metersPerPixel,
+          reading.imageScale));
 }

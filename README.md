@@ -1,16 +1,28 @@
 # Metro a Metro — (Flutter)
 
 App para medir, fotografar e planejar a casa, da obra à ampliação.
-Versão **0.3.0** (17/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
+Versão **0.4.0** (18/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 
 > **Documentação completa** na pasta [`docs/`](docs/):
 > [manual de uso](docs/manual-de-uso.md) ·
 > [leitura automática da planta](docs/leitura-automatica-da-planta.md) ·
 > [tema escuro](docs/tema-escuro.md) ·
+> [painel e tarefas da obra](docs/painel-e-tarefas.md) ·
+> [teste com planta real](docs/teste-planta-real.md) ·
 > [arquitetura e manutenção](docs/arquitetura.md) ·
 > [histórico de versões](CHANGELOG.md)
 
-## Novidades da versão 0.3.0
+## Novidades da versão 0.4.0 (changelog curto)
+
+- **A planta importada vira a casa sozinha, testada numa planta real**: o app lê nomes, áreas, medidas e cotas, acha as **paredes de cada cômodo** e cria os cômodos de parede a parede, no lugar certo. Na planta de teste (casa de 3 quartos, PDF público) achou 8 de 8 cômodos, com a área no desenho a menos de 2% da escrita.
+- **Conferir cômodos** com a planta colorida: corrigir nome, lados ou área, excluir, **desenhar** o que faltou e **arrastar os cantos**. Sem leitura, abre no **modo manual**.
+- **Avisos de divergência** entre desenho e texto, e **escala pelas áreas escritas** quando as cotas não dão (foto).
+- **Área construída** da planta guardada e usada no painel, na calculadora e no orçamento.
+- **Painel da obra** na tela inicial: progresso, dinheiro (previsto, gasto, diferença, alerta acima de 90%), atalhos e próximas tarefas.
+- **Tarefas por fase** (fundação ao acabamento) com prazo, custo, filtro, busca, lixeira e **lançamento do gasto real ao concluir**.
+- Dados antigos migrados automaticamente (formato 3). Detalhes no [CHANGELOG](CHANGELOG.md).
+
+## Versão 0.3.0
 
 - **Leitura automática da planta importada**: ao importar a foto ou o PDF da planta, o app lê sozinho, no próprio celular e sem internet:
   - as **cotas**, para achar a **escala** (cada número é comparado com a linha de cota desenhada; várias cotas que concordam dão a escala, e a linha usada aparece em laranja para você conferir);
@@ -52,7 +64,8 @@ Versão **0.3.0** (17/12/2026). (Até a 0.2.0 o app se chamava *Minha Casa 3D*.)
 
 | Aba | O que faz |
 |---|---|
-| **Início** | Resumo da casa (cômodos, m² existentes e planejados), atalhos, vários projetos, renomear projeto, desfazer/refazer, **tema claro/escuro** (botão de lua) e **Ajustes e dados**. |
+| **Início (painel da obra)** | Nome da casa, **área construída** (lida da planta) e ampliação, **progresso da obra**, **dinheiro** (previsto, gasto, diferença, % usado, alerta acima de 90%), atalhos (medir, planta, calculadora, compras, diário, tarefas), **próximas 3 tarefas**, vários projetos, desfazer/refazer, tema claro/escuro e Ajustes. |
+| **Tarefas** | Tarefas por fase (fundação, estrutura, alvenaria, cobertura, instalações, reboco, piso, pintura, acabamento) com cômodo, prazo, custo e estado; filtro, busca, tarefas sugeridas; ao concluir, lança o gasto real na fase certa. |
 | **Planta** | Planta com grade em metros, zoom e arrastar. Camadas **Existente** (linha contínua) e **Futuro** (tracejado laranja), **Fotos** e **Planta importada**. Botão **+ Cômodo** com opção de encaixar à direita ou abaixo de outro cômodo. **Modo mover**: arraste os cômodos, que encaixam de 5 em 5 cm, e as fotos acompanham. **Toque e segure** num ponto para prender uma foto ali. |
 | **Cômodo** | Nome, largura, comprimento, pé-direito e **formato (retangular ou em L)**, com desenho do cômodo. Área, perímetro e paredes calculados na hora. Mostra **de onde veio a medida** e a precisão. Botão **Calculadora de materiais**. Fotos do cômodo. |
 | **Calculadora** | Tinta, piso/revestimento e impermeabilizante, descontando portas e janelas. Parâmetros salvos por cômodo. Envia para a lista de compras. |
@@ -108,8 +121,10 @@ lib/
   calculator.dart            Calculadora de materiais (tinta, piso, impermeabilizante)
   geometry3d.dart            Câmera e montagem da cena 3D
   plan_edit.dart             Edição da planta com o dedo (encaixe, redimensionar, duplicar)
-  plan_reader.dart           Leitura da planta: cotas, escala, cômodos e áreas (Dart puro)
+  plan_reader.dart           Leitura da planta: cotas, escala, cômodos, áreas e paredes (Dart puro)
+  plan_review.dart           Conferência: área de cada cômodo, total, divergências e criação
   plan_ocr.dart              Reconhecimento de texto no celular (ML Kit) + imagem em cinza
+  obra_summary.dart          Painel: progresso, resumo financeiro, próximas tarefas, filtro
   history.dart               Desfazer e refazer
   trash.dart                 Lixeira de 30 dias
   migration.dart             Atualização automática dos dados de versões antigas
@@ -128,13 +143,14 @@ lib/
     infra_sheet.dart         Detalhes de uma marcação do raio-X
     photo_flow.dart          Fluxo de foto: câmera/galeria → fase → salvar
     logo.dart                Logo do Metro a Metro
+    plan_rooms_editor.dart   Planta importada com cômodos coloridos (desenhar, cantos)
   screens/
     home_screen.dart  plan_screen.dart  room_screen.dart  calc_screen.dart
     shopping_screen.dart  house_3d_screen.dart  measure_screen.dart
     measure_photo_screen.dart  import_plan_screen.dart  plan_review_screen.dart
     plan_measure_screen.dart  obra_screen.dart  expenses_screen.dart
     infra_screen.dart  photo_detail_screen.dart  export_screen.dart
-    settings_screen.dart  guide_screen.dart
+    settings_screen.dart  guide_screen.dart  tasks_screen.dart
 test/
   widget_test.dart           Cálculos básicos, JSON e formatação
   calculator_test.dart       Calculadora: áreas, descontos, tinta, piso, impermeabilizante
@@ -143,6 +159,10 @@ test/
   data_safety_test.dart      Desfazer, lixeira, pontos de restauração e edição com o dedo
   plan_reader_test.dart      Leitura da planta: cotas, escala, cômodos, áreas e posições
   theme_test.dart            Tema: escolha, troca de paleta e contraste das cores
+  room_rects_test.dart       Contorno de cada cômodo (paredes, portas, vazamento)
+  plan_review_test.dart      Medidas escritas, área de cada cômodo e total, divergência
+  plan_real_cases_test.dart  Casos da planta real (texto lido, cozinha/sala, varanda, foto)
+  obra_test.dart             Progresso, resumo financeiro, tarefas, migração e lixeira
 docs/                        Manual de uso e documentação técnica
 CHANGELOG.md                 Histórico de versões
 ```
@@ -162,4 +182,5 @@ Os dados ficam em `minha_casa_3d.json` na pasta de documentos do app, e as fotos
 | — | Cômodos com formato livre e vários pavimentos | Evoluir `Room` para polígono e adicionar `Floor` |
 | — | Backup automático no Google Drive | Enviar o .zip do backup completo para uma pasta escolhida |
 | — | Ler o texto do **PDF vetorial** direto | Usar a camada de texto do PDF (mais precisa que o reconhecimento na imagem) |
-| — | Achar as **paredes** na imagem da planta | Detectar linhas grossas e montar o contorno de cada cômodo |
+| — | Achar as **paredes** na imagem da planta | Feito na 0.4.0 (contorno retangular de parede a parede) |
+| — | Cômodos em **polígono livre** na conferência | Hoje o desenho é retangular (o formato em L fica na tela do cômodo) |

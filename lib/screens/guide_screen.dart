@@ -37,8 +37,18 @@ const _pages = [
     Icons.upload_file,
     'Já tem a planta?',
     'Em Medir, toque em "Importar planta pronta" e escolha a foto ou o PDF. '
-        'O app lê as cotas e os cômodos sozinho, calcula áreas e paredes, e '
-        'deixa a planta pronta como base para as próximas reformas.',
+        'O app lê os nomes, as áreas e as cotas, acha as paredes de cada '
+        'cômodo e mostra tudo colorido para você conferir. Dá para corrigir, '
+        'desenhar o que faltou e arrastar os cantos. A planta fica pronta '
+        'como base para as próximas reformas.',
+  ),
+  _GuidePage(
+    Icons.checklist,
+    'Tarefas e painel da obra',
+    'Cadastre as tarefas de cada fase (fundação ao acabamento). A tela '
+        'inicial mostra o progresso, o dinheiro previsto e gasto, e as '
+        'próximas tarefas. Ao concluir uma tarefa, o app oferece lançar o '
+        'gasto real.',
   ),
   _GuidePage(
     Icons.photo_camera_outlined,

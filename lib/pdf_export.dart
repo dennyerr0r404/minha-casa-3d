@@ -220,7 +220,8 @@ Future<Uint8List> buildProjectPdf(
         pw.SizedBox(height: 4),
         pw.Text(
             'Área existente: ${fmtNum(p.areaOf(Layer.existente), 1)} m²   ·   '
-            'Futuro: ${fmtNum(p.areaOf(Layer.futuro), 1)} m²',
+            'Futuro: ${fmtNum(p.areaOf(Layer.futuro), 1)} m²'
+            '${p.builtArea != null ? '   ·   Área construída (planta): ${fmtNum(p.builtArea!, 2)} m²' : ''}',
             style: pw.TextStyle(color: _muted)),
         _title('Planta'),
         plan(),

@@ -43,7 +43,7 @@ void main() {
       final back = Project.fromJson(
           jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
       expect(back.name, 'Minha casa');
-      expect(back.phases.length, 5);
+      expect(back.phases.length, ObraStage.values.length);
       expect(back.rooms.single.layer, Layer.futuro);
       expect(back.rooms.single.source, MeasureSource.foto);
       expect(back.photos.single.is360, isTrue);

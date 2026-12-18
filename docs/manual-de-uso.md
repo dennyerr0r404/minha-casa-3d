@@ -13,11 +13,14 @@ casa no celular. Tudo funciona **sem internet** e é salvo sozinho.
    - **já tem a planta?** → aba **Medir** → **Importar planta pronta** (seção 3.3);
    - **não tem?** → meça os cômodos e monte a planta (seções 3.1 e 4).
 
-## 2. Tela inicial
+## 2. Tela inicial (painel da obra)
 
-- Resumo: número de cômodos, m² existentes e m² planejados.
+- **Resumo:** área construída (lida da planta importada), ampliação planejada e cômodos.
+- **Progresso da obra** pelas tarefas concluídas e **dinheiro da obra** (previsto, gasto real, diferença, % usado e alerta acima de 90%).
+- **Atalhos:** medir cômodo, planta, calculadora, compras, diário e tarefas; e as **próximas 3 tarefas**.
 - Botões no alto: **desfazer** (↶), **refazer** (↷), **tema claro/escuro** (☾/☀), **Meus projetos** e **Ajustes e dados** (engrenagem).
-- Atalhos para o 3D e os gastos.
+
+Detalhes: [painel e tarefas da obra](painel-e-tarefas.md).
 
 ## 3. Medir
 
@@ -31,9 +34,11 @@ usar o resultado direto num cômodo.
 
 ### 3.3 Importar planta pronta (com leitura automática)
 1. Escolha a foto, a imagem ou o PDF (e a página).
-2. O app lê as **cotas** e os **cômodos** sozinho. Confira a **linha laranja** da escala; se estiver errada, toque em dois pontos de uma medida conhecida.
-3. Toque em **Conferir cômodos**, corrija o que precisar e toque em **Criar**.
-4. A planta vira o fundo da aba Planta e os cômodos entram na camada **Existente**, prontos para as próximas reformas.
+2. O app lê os **nomes**, as **áreas**, as **medidas** e as **cotas** sozinho. Confira a **linha laranja** da escala (pela cota, ou pela largura de um cômodo quando a escala vem das áreas escritas); se estiver errada, toque em dois pontos de uma medida conhecida.
+3. Toque em **Conferir cômodos**: a planta aparece com cada cômodo em uma cor. Corrija o que precisar (lápis), tire o que foi lido errado (lixeira), **desenhe** o que faltou (modo Desenhar) e **arraste os cantos** (modo Ajustar). Toque em **Criar**.
+4. A planta vira o fundo da aba Planta, os cômodos entram na camada **Existente** e a **área construída** fica guardada no projeto, prontos para as próximas reformas.
+
+Se o app não conseguir ler a planta, a conferência abre no **modo manual**: desenhe cada cômodo sobre a planta e as áreas saem pela escala.
 
 Detalhes, dicas e limitações: [leitura automática da planta](leitura-automatica-da-planta.md).
 
@@ -61,6 +66,7 @@ baixas para ver por dentro e raio-X. Gire com o dedo; toque num cômodo para
 abrir.
 
 ## 7. Obra
+- **Tarefas** (pelo painel): por fase, com prazo, custo e estado; ao concluir, o app oferece lançar o gasto real. Veja [painel e tarefas](painel-e-tarefas.md).
 - **Fotos:** diário por fase da obra.
 - **Gastos:** real x previsto por fase, com foto da nota fiscal.
 - **Raio-X:** marque por onde passam água fria e quente, esgoto, fios e gás, com altura do chão, observação e fotos. Faça antes de rebocar.

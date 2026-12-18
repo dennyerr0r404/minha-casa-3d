@@ -252,8 +252,19 @@ class ExpensesTab extends StatelessWidget {
 
 /// Formulário de um gasto (novo ou existente), com foto da nota fiscal.
 class ExpenseFormScreen extends StatefulWidget {
-  const ExpenseFormScreen({super.key, this.expenseId});
+  const ExpenseFormScreen({
+    super.key,
+    this.expenseId,
+    this.initialDescription,
+    this.initialAmount,
+    this.initialPhaseId,
+  });
   final String? expenseId;
+
+  /// Valores iniciais de um gasto novo (ex.: ao concluir uma tarefa).
+  final String? initialDescription;
+  final double? initialAmount;
+  final String? initialPhaseId;
 
   @override
   State<ExpenseFormScreen> createState() => _ExpenseFormScreenState();
@@ -346,8 +357,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       if (existing == null) p.expenses.add(e);
       store.changed();
       // O comprovante antigo fica até a limpeza automática (o desfazer
-      // pode precisar dele).
-      if (mounted) Navigator.pop(context);
+      // pode precisar dele). Devolve o id do gasto salvo.
+      if (mounted) Navigator.pop(context, e.id);
     } catch (err) {
       if (mounted) showMessage(context, 'Não foi possível salvar: $err');
     } finally {
@@ -382,6 +393,10 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         _phaseId = existing.phaseId;
         _category = existing.category;
         _receipt = existing.receiptPath;
+      } else {
+        _desc.text = widget.initialDescription ?? '';
+        _amount = widget.initialAmount;
+        _phaseId = widget.initialPhaseId;
       }
       _initialSig = _sig();
     }

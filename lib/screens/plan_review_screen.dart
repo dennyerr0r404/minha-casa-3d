@@ -1,28 +1,42 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../plan_ocr.dart';
 import '../plan_reader.dart';
+import '../plan_review.dart';
 import '../ui.dart';
+import '../widgets/plan_rooms_editor.dart';
 
-/// Confere os cômodos que a leitura automática achou na planta importada.
+/// Confere os cômodos da planta importada antes de criar.
 ///
-/// Mostra cada cômodo com as medidas, a área, o perímetro e a área de
-/// paredes já calculados. Você marca quais entram, corrige o que precisar
-/// e o app cria tudo de uma vez na camada **Existente**: a planta fica
-/// pronta para as próximas reformas (desenhadas na camada Futuro).
+/// Mostra a planta com cada cômodo destacado em uma cor e a lista com nome,
+/// medidas e área de cada um, mais a área total. Dá para corrigir a
+/// leitura (nome, lados, área), excluir um cômodo lido errado, desenhar um
+/// cômodo que o app não leu e ajustar o contorno arrastando os cantos.
 ///
-/// Devolve a lista de [Room] para criar (vazia em "Só a planta"), ou
-/// `null` ao voltar sem escolher.
+/// Se a leitura não achou nada, abre no **modo manual**: você desenha cada
+/// cômodo sobre a planta e o app calcula as áreas do mesmo jeito.
+///
+/// Devolve um [ReviewResult] (lista vazia em "Só a planta"), ou `null` ao
+/// voltar sem escolher.
 class PlanReviewScreen extends StatefulWidget {
   const PlanReviewScreen({
     super.key,
+    required this.file,
+    required this.imageSize,
     required this.reading,
     required this.metersPerPixel,
     required this.scaleFromCotas,
   });
 
-  final PlanReading reading;
+  final File file;
+  final Size imageSize;
+
+  /// Leitura automática (pode ser `null` ou vazia: modo manual).
+  final PlanReading? reading;
   final double metersPerPixel;
 
   /// A escala veio das cotas (e não de dois pontos marcados à mão).
@@ -33,30 +47,150 @@ class PlanReviewScreen extends StatefulWidget {
 }
 
 class _PlanReviewScreenState extends State<PlanReviewScreen> {
-  late final List<FoundRoom> _rooms = widget.reading.rooms;
-  late final Set<FoundRoom> _on = {
-    for (final r in widget.reading.rooms)
-      if (r.usable) r
-  };
+  List<ReviewRoom>? _rooms;
+  int? _selected;
+  late double _mpp = widget.metersPerPixel;
 
-  List<FoundRoom> get _chosen => [
-        for (final r in _rooms)
-          if (_on.contains(r) && r.usable) r
-      ];
+  /// Escala que as áreas escritas indicam (null = não deu para conferir).
+  double? _areaScale;
+  EditorMode _mode = EditorMode.mover;
+  final _list = ScrollController();
 
-  double get _area => _chosen.fold(0.0, (s, r) => s + (r.area ?? 0));
+  bool get _manual => (widget.reading?.rooms ?? const []).isEmpty;
 
-  /// Cômodo do app para mostrar os cálculos (perímetro e paredes).
-  Room _preview(FoundRoom r) {
-    final (w, l) = r.sides!;
-    return Room(id: 'x', name: r.name, x: 0, y: 0, width: w, length: l);
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  Future<void> _edit(FoundRoom r) async {
+  @override
+  void dispose() {
+    _list.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final rd = widget.reading;
+    if (rd == null || rd.rooms.isEmpty) {
+      setState(() {
+        _rooms = [];
+        _mode = EditorMode.desenhar;
+      });
+      return;
+    }
+    List<PxRect?> rects;
+    double? areaScale;
+    try {
+      final got = await detectRoomRects(rd, _mpp)
+          .timeout(const Duration(seconds: 40));
+      rects = got.rects;
+      areaScale = got.scaleFromAreas;
+    } catch (_) {
+      rects = List<PxRect?>.filled(rd.rooms.length, null);
+    }
+    if (!mounted) return;
+    setState(() {
+      _rooms = reviewRoomsFrom(rd.rooms, rects);
+      _areaScale = areaScale;
+      _selected = null;
+    });
+  }
+
+  /// Troca para a escala das áreas escritas e acha os contornos de novo.
+  Future<void> _useAreaScale() async {
+    final s = _areaScale;
+    if (s == null) return;
+    setState(() {
+      _mpp = s;
+      _rooms = null;
+    });
+    await _load();
+    if (mounted) {
+      showMessage(context, 'Escala trocada pela das áreas escritas.');
+    }
+  }
+
+  List<ReviewRoom> get _chosen => [
+        for (final r in _rooms ?? const <ReviewRoom>[])
+          if (r.on && r.usable) r
+      ];
+
+  void _select(int? i) => setState(() => _selected = i);
+
+  void _rectChanged(int i, bool corner) {
+    final r = _rooms![i];
+    if (corner) r.takeSidesFromRect(_mpp);
+    setState(() {});
+  }
+
+  Future<void> _drawn(PxRect rect) async {
+    final n = (_rooms?.length ?? 0) + 1;
+    final name = await _askName('Cômodo $n');
+    if (name == null || !mounted) return;
+    final room = ReviewRoom(
+        name: name.trim().isEmpty ? 'Cômodo $n' : name.trim(),
+        rect: rect,
+        drawn: true);
+    room.takeSidesFromRect(_mpp);
+    setState(() {
+      _rooms!.add(room);
+      _selected = _rooms!.length - 1;
+    });
+    showMessage(context,
+        '${room.name}: ${fmtNum(room.area(_mpp) ?? 0, 1)} m². Arraste os cantos no modo Ajustar para acertar.');
+  }
+
+  Future<String?> _askName(String initial) {
+    final c = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Nome do cômodo'),
+        content: TextField(
+            controller: c,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, c.text),
+              child: const Text('Criar')),
+        ],
+      ),
+    ).whenComplete(c.dispose);
+  }
+
+  void _delete(int i) {
+    final removed = _rooms![i];
+    setState(() {
+      _rooms!.removeAt(i);
+      _selected = null;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${removed.name} tirado da lista.'),
+        action: SnackBarAction(
+          label: 'Desfazer',
+          onPressed: () {
+            if (!mounted) return;
+            setState(() =>
+                _rooms!.insert(i.clamp(0, _rooms!.length), removed));
+          },
+        ),
+      ));
+  }
+
+  Future<void> _edit(int i) async {
+    final r = _rooms![i];
     final name = TextEditingController(text: r.name);
-    final s = r.sides;
+    final s = r.hasSides ? (r.width!, r.length!) : null;
     final w = TextEditingController(text: s == null ? '' : fmtNum(s.$1));
     final l = TextEditingController(text: s == null ? '' : fmtNum(s.$2));
+    final a = TextEditingController(
+        text: r.hasSides || r.statedArea == null ? '' : fmtNum(r.statedArea!));
     String? error;
     final ok = await showDialog<bool>(
       context: context,
@@ -67,6 +201,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                   controller: name,
+                  textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(labelText: 'Nome')),
               const SizedBox(height: 12),
               Row(children: [
@@ -98,7 +233,17 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                   ),
                 ),
               ]),
-              if (r.statedArea != null) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: a,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Ou só a área',
+                    suffixText: 'm²',
+                    helperText: 'Use quando a planta só traz a área'),
+              ),
+              if (r.statedArea != null && r.hasSides) ...[
                 const SizedBox(height: 10),
                 Text('Área escrita na planta: ${fmtNum(r.statedArea!)} m²',
                     style: TextStyle(color: kMuted)),
@@ -115,11 +260,16 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                 child: const Text('Cancelar')),
             FilledButton(
               onPressed: () {
-                final a = parseNum(w.text), b = parseNum(l.text);
+                final x = parseNum(w.text), y = parseNum(l.text);
+                final ar = parseNum(a.text);
+                final hasSides = x != null && y != null && x > 0 && y > 0;
                 if (name.text.trim().isEmpty) {
                   setD(() => error = 'Dê um nome ao cômodo.');
-                } else if (a == null || b == null || a <= 0 || b <= 0) {
-                  setD(() => error = 'Informe largura e comprimento.');
+                } else if (!hasSides &&
+                    (ar == null || ar <= 0) &&
+                    r.rect == null) {
+                  setD(() =>
+                      error = 'Informe largura e comprimento, ou a área.');
                 } else {
                   Navigator.pop(d, true);
                 }
@@ -131,170 +281,371 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
       ),
     );
     if (ok == true && mounted) {
+      final x = parseNum(w.text), y = parseNum(l.text), ar = parseNum(a.text);
       setState(() {
         r.name = name.text.trim();
-        r.width = parseNum(w.text);
-        r.length = parseNum(l.text);
-        _on.add(r);
+        if (x != null && y != null && x > 0 && y > 0) {
+          r.width = x;
+          r.length = y;
+        } else {
+          r.width = null;
+          r.length = null;
+          if (ar != null && ar > 0) r.statedArea = ar;
+        }
+        r.on = true;
       });
     }
     name.dispose();
     w.dispose();
     l.dispose();
+    a.dispose();
   }
 
   void _create() {
-    final placed = layoutRooms(_chosen, widget.metersPerPixel);
-    final rooms = [
-      for (final (f, x, y, w, l) in placed)
-        Room(
-          id: newId(),
-          name: f.name,
-          x: x,
-          y: y,
-          width: w,
-          length: l,
-          layer: Layer.existente,
-          source: MeasureSource.planta,
-        ),
-    ];
-    Navigator.pop(context, rooms);
+    final rooms = <Room>[];
+    for (final r in _chosen) {
+      final room = r.toRoom(_mpp, newId());
+      if (room != null) rooms.add(room);
+    }
+    final total = rooms.fold(0.0, (s, r) => s + r.area);
+    Navigator.pop(
+        context,
+        ReviewResult(rooms, builtAreaFor(widget.reading?.statedTotal, total),
+            _mpp == widget.metersPerPixel ? null : _mpp));
   }
 
   @override
   Widget build(BuildContext context) {
-    final rd = widget.reading;
-    final scale = rd.scale;
-    final chosen = _chosen;
+    final rooms = _rooms;
     return Scaffold(
       appBar: AppBar(title: const Text('Conferir cômodos')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                    'Achei ${_rooms.length} ${_rooms.length == 1 ? 'cômodo' : 'cômodos'} na planta',
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text(
-                  widget.scaleFromCotas && scale != null
-                      ? 'Escala pelas cotas: ${scale.agreeing} de ${scale.measured} '
-                          '${scale.measured == 1 ? 'cota medida concorda' : 'cotas medidas concordam'}.'
-                      : 'Escala pela medida que você marcou.',
-                  style: TextStyle(color: kMuted, height: 1.35),
-                ),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(
-                      child: Stat(
-                          value: '${chosen.length}', label: 'para criar')),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: Stat(
-                          value: '${fmtNum(_area, 1)} m²',
-                          label: 'área dos cômodos')),
-                  if (rd.statedTotal != null) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: Stat(
-                            value: '${fmtNum(rd.statedTotal!, 1)} m²',
-                            label: 'construída (planta)')),
-                  ],
-                ]),
-                if (rd.statedTotal != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'A área construída inclui as paredes, por isso costuma '
-                    'ser maior que a soma dos cômodos.',
-                    style: TextStyle(color: kMuted, fontSize: 13),
-                  ),
-                ],
-              ],
+      body: rooms == null
+          ? const Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Procurando as paredes de cada cômodo...'),
+              ]),
+            )
+          : Column(children: [
+              Expanded(flex: 11, child: _editor(rooms)),
+              Expanded(flex: 9, child: _listView(rooms)),
+            ]),
+      bottomNavigationBar: rooms == null ? null : _bottomBar(),
+    );
+  }
+
+  Widget _editor(List<ReviewRoom> rooms) => Stack(children: [
+        Positioned.fill(
+          child: Container(
+            color: Colors.white,
+            child: PlanRoomsEditor(
+              file: widget.file,
+              imageSize: widget.imageSize,
+              rooms: rooms,
+              metersPerPixel: _mpp,
+              mode: _mode,
+              selected: _selected,
+              onSelect: _select,
+              onRectChanged: _rectChanged,
+              onDrawn: _drawn,
             ),
           ),
-          const SizedBox(height: 12),
-          const TipBox(
-              'os cômodos entram na camada Existente, no lugar onde o nome '
-              'está escrito na planta. Depois é só ajustar com o dedo. Para '
-              'uma reforma ou ampliação, desenhe na camada Futuro: a base '
-              'existente fica guardada.',
-              title: 'Como fica'),
-          const SectionTitle('Cômodos'),
-          for (final r in _rooms) _tile(r),
-          const SizedBox(height: 80),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          color: kCard,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Row(children: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, <Room>[]),
-                child: const Text('Só a planta')),
-            const Spacer(),
-            FilledButton.icon(
-              onPressed: chosen.isEmpty ? null : _create,
-              icon: const Icon(Icons.check),
-              label: Text(chosen.length == 1
-                  ? 'Criar 1 cômodo'
-                  : 'Criar ${chosen.length} cômodos'),
+        ),
+        Positioned(
+          left: 8,
+          right: 8,
+          top: 8,
+          child: Center(
+            child: Material(
+              color: kCard,
+              elevation: 2,
+              borderRadius: BorderRadius.circular(24),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: SegmentedButton<EditorMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                        value: EditorMode.mover,
+                        icon: Icon(Icons.pan_tool_outlined),
+                        label: Text('Mover')),
+                    ButtonSegment(
+                        value: EditorMode.ajustar,
+                        icon: Icon(Icons.open_with),
+                        label: Text('Ajustar')),
+                    ButtonSegment(
+                        value: EditorMode.desenhar,
+                        icon: Icon(Icons.crop_square),
+                        label: Text('Desenhar')),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: (s) => setState(() => _mode = s.first),
+                ),
+              ),
             ),
+          ),
+        ),
+      ]);
+
+  double? get _areaScaleDiff {
+    final s = _areaScale;
+    if (s == null || s <= 0) return null;
+    return (_mpp - s).abs() / s;
+  }
+
+  String get _modeHelp => switch (_mode) {
+        EditorMode.mover =>
+          'Dois dedos para dar zoom. Toque num cômodo para selecionar.',
+        EditorMode.ajustar =>
+          'Arraste os cantos do cômodo selecionado para acertar o contorno, '
+              'ou arraste o meio para mover. A área muda na hora.',
+        EditorMode.desenhar =>
+          'Arraste de um canto ao outro do cômodo para criá-lo.',
+      };
+
+  Widget _listView(List<ReviewRoom> rooms) {
+    final rd = widget.reading;
+    final chosen = _chosen;
+    final total = reviewTotal(rooms, _mpp);
+    final scaleDiff = widget.scaleFromCotas
+        ? null
+        : scaleDivergence(
+            _mpp, rd?.scale?.confident == true ? rd!.scale : null);
+    return ListView(
+      controller: _list,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+      children: [
+        Text(_modeHelp, style: TextStyle(color: kMuted, fontSize: 13)),
+        const SizedBox(height: 10),
+        if (_manual)
+          const TipBox(
+              'não consegui ler os nomes e as medidas desta planta. Use o modo '
+              'Desenhar: arraste de um canto ao outro de cada cômodo. O app '
+              'calcula a área de cada um e o total pela escala.',
+              title: 'Modo manual'),
+        if (_areaScaleDiff case final d? when d > kScaleWarnRatio) ...[
+          _warn(
+              'Pelas áreas escritas nos cômodos, a escala seria '
+              '${fmtNum(d * 100, 0)}% diferente da usada. Se as áreas do '
+              'desenho estão com aviso laranja, use a escala das áreas.'),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _useAreaScale,
+              icon: const Icon(Icons.straighten),
+              label: const Text('Usar a escala das áreas'),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (rd != null && rd.lowResolution) ...[
+          _warn('A imagem tem pouca resolução (letras muito pequenas). Confira '
+              'a escala e as medidas; se puder, use o PDF ou uma foto mais '
+              'nítida.'),
+          const SizedBox(height: 8),
+        ],
+        if (scaleDiff != null && scaleDiff > kScaleWarnRatio) ...[
+          _warn(
+              'A escala que você marcou difere ${fmtNum(scaleDiff * 100, 0)}% '
+              'da escala das cotas da planta (${rd!.scale!.agreeing} '
+              '${rd.scale!.agreeing == 1 ? 'cota' : 'cotas'}). Se as áreas '
+              'do desenho parecerem erradas, volte e confira a medida marcada.'),
+          const SizedBox(height: 8),
+        ],
+        Panel(
+          child: Row(children: [
+            Expanded(
+                child: Stat(value: '${chosen.length}', label: 'para criar')),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Stat(
+                    value: '${fmtNum(total, 1)} m²', label: 'área total')),
+            if (rd?.statedTotal != null) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Stat(
+                      value: '${fmtNum(rd!.statedTotal!, 1)} m²',
+                      label: 'construída (planta)')),
+            ],
           ]),
+        ),
+        if (rd?.statedTotal != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'A área construída inclui as paredes, por isso costuma ser maior '
+              'que a soma dos cômodos.',
+              style: TextStyle(color: kMuted, fontSize: 12),
+            ),
+          ),
+        const SizedBox(height: 4),
+        SectionTitle(rooms.isEmpty ? 'Nenhum cômodo ainda' : 'Cômodos'),
+        for (var i = 0; i < rooms.length; i++) _tile(i, rooms[i]),
+        const SizedBox(height: 8),
+        Text(
+          'Os cômodos entram na camada Existente, no lugar do desenho. Para '
+          'uma reforma ou ampliação, desenhe depois na camada Futuro: a base '
+          'existente fica guardada.',
+          style: TextStyle(color: kMuted, fontSize: 12, height: 1.35),
+        ),
+      ],
+    );
+  }
+
+  Widget _warn(String text) => Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: kOrangeSoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.warning_amber_rounded, color: kOrangeDark, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text(text,
+                  style: TextStyle(color: kInk, fontSize: 13, height: 1.35))),
+        ]),
+      );
+
+  Widget _tile(int i, ReviewRoom r) {
+    final color = roomColor(i);
+    final sel = i == _selected;
+    final area = r.area(_mpp);
+    final sides = r.sides(_mpp);
+    final lines = <String>[];
+    if (sides == null || area == null) {
+      lines.add('Sem medidas. Toque em corrigir ou desenhe o contorno.');
+    } else {
+      final origin = r.drawn
+          ? 'medido no desenho'
+          : r.hasSides
+              ? (r.readArea != null &&
+                      (r.width! * r.length! - r.readArea!).abs() > 1e-6
+                  ? 'ajustado'
+                  : 'escrito na planta')
+              : r.sidesGuessed
+                  ? 'lados estimados pela área'
+                  : 'área escrita na planta';
+      lines.add('${fmtNum(sides.$1)} × ${fmtNum(sides.$2)} m · '
+          '${fmtNum(area, 2)} m² ($origin)');
+      final p = Room(id: 'x', name: '', x: 0, y: 0, width: sides.$1, length: sides.$2);
+      lines.add('Perímetro ${fmtNum(p.perimeter)} m · paredes '
+          '${fmtNum(p.wallArea, 1)} m²');
+    }
+    final div = r.divergence(_mpp);
+    final warns = <String>[
+      if (r.diverges(_mpp))
+        'No desenho dá ${fmtNum(r.imageArea(_mpp)!, 1)} m² '
+            '(${fmtNum(div! * 100, 0)}% diferente da planta). Confira.',
+      if (r.textMismatch)
+        'A área escrita (${fmtNum(r.statedArea!)} m²) não bate com os lados.',
+      if (r.sidesGuessed)
+        'A planta só traz a área: os lados são estimados.',
+      if (r.rect == null && !r.drawn && r.usable)
+        'Sem contorno no desenho: fica centrado no nome.',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: sel ? color.withValues(alpha: 0.10) : kCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: sel ? color : kLine, width: sel ? 2 : 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _select(i),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Checkbox(
+                value: r.on && r.usable,
+                activeColor: color,
+                onChanged: r.usable
+                    ? (v) => setState(() => r.on = v ?? false)
+                    : null,
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                                color: color,
+                                borderRadius: BorderRadius.circular(3))),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(r.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ]),
+                      const SizedBox(height: 2),
+                      for (final t in lines)
+                        Text(t, style: const TextStyle(height: 1.35)),
+                      for (final t in warns)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.info_outline,
+                                    size: 16, color: kOrangeDark),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                    child: Text(t,
+                                        style: TextStyle(
+                                            color: kOrangeDark,
+                                            fontSize: 12.5,
+                                            height: 1.3))),
+                              ]),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Corrigir',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => _edit(i),
+              ),
+              IconButton(
+                tooltip: 'Excluir da lista',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _delete(i),
+              ),
+            ]),
+          ),
         ),
       ),
     );
   }
 
-  Widget _tile(FoundRoom r) {
-    final on = _on.contains(r) && r.usable;
-    String detail;
-    if (!r.usable) {
-      detail = 'Sem medidas na planta. Toque para informar.';
-    } else {
-      final p = _preview(r);
-      final sides = r.hasSides
-          ? '${fmtNum(r.width!)} × ${fmtNum(r.length!)} m'
-          : 'lados estimados (confira)';
-      detail = '$sides · ${fmtNum(r.area!)} m²\n'
-          'Perímetro ${fmtNum(p.perimeter)} m · paredes ${fmtNum(p.wallArea, 1)} m²';
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Panel(
-        padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Checkbox(
-            value: on,
-            onChanged: r.usable
-                ? (v) => setState(() => v == true ? _on.add(r) : _on.remove(r))
-                : null,
+  Widget _bottomBar() {
+    final n = _chosen.length;
+    return SafeArea(
+      child: Container(
+        color: kCard,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(children: [
+          TextButton(
+              onPressed: () =>
+                  Navigator.pop(context, const ReviewResult(<Room>[], null)),
+              child: const Text('Só a planta')),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: n == 0 ? null : _create,
+            icon: const Icon(Icons.check),
+            label: Text(n == 1 ? 'Criar 1 cômodo' : 'Criar $n cômodos'),
           ),
-          title: Text(r.name,
-              style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(detail, style: const TextStyle(height: 1.35)),
-          isThreeLine: r.usable,
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (r.areaMismatch || r.sidesEstimated)
-              Tooltip(
-                message: r.areaMismatch
-                    ? 'A área escrita (${fmtNum(r.statedArea!)} m²) não bate com os lados.'
-                    : 'A planta só tem a área: os lados são um quadrado com a mesma área.',
-                child: Icon(Icons.info_outline, color: kOrange),
-              ),
-            IconButton(
-              tooltip: 'Corrigir',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _edit(r),
-            ),
-          ]),
-          onTap: () => _edit(r),
-        ),
+        ]),
       ),
     );
   }

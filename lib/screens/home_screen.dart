@@ -5,12 +5,17 @@ import 'package:flutter/material.dart';
 import '../format.dart';
 import '../models.dart';
 import '../store.dart';
+import '../obra_summary.dart';
 import '../ui.dart';
+import 'calc_screen.dart';
 import 'expenses_screen.dart';
 import 'house_3d_screen.dart';
 import 'settings_screen.dart';
+import 'shopping_screen.dart';
+import 'tasks_screen.dart';
 
-/// Tela inicial: resumo da casa, atalhos e troca de projeto.
+/// Tela inicial (painel da obra): resumo da casa, progresso, dinheiro,
+/// atalhos, próximas tarefas e troca de projeto.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.onGoTab});
 
@@ -20,7 +25,6 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final p = store.current;
-    final existing = p.roomsIn(Layer.existente).length;
     final lastPhoto = p.photos.isEmpty
         ? null
         : (p.photos.toList()..sort((a, b) => b.takenAt.compareTo(a.takenAt)))
@@ -58,136 +62,91 @@ class HomeScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(children: [
-                  Expanded(
-                    child: Text(p.name,
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w700)),
-                  ),
-                  IconButton(
-                    tooltip: 'Renomear',
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    onPressed: () => _rename(context),
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                      child: Stat(value: '$existing', label: 'cômodos')),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: Stat(
-                          value: '${fmtNum(p.areaOf(Layer.existente), 1)} m²',
-                          label: 'existentes')),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: Stat(
-                          value: '+${fmtNum(p.areaOf(Layer.futuro), 1)} m²',
-                          label: 'planejados',
-                          color: kOrange,
-                          background: kOrangeSoft)),
-                ]),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => onGoTab(1),
-                      icon: const Icon(Icons.grid_view),
-                      label: const Text('Planta'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                              builder: (_) => const House3DScreen())),
-                      icon: const Icon(Icons.view_in_ar),
-                      label: const Text('Ver em 3D'),
-                    ),
-                  ),
-                ]),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          const SectionTitle('Começar um levantamento'),
+          _summary(context, p),
+          const SizedBox(height: 12),
+          _progress(context, p),
+          const SizedBox(height: 12),
+          _money(context, p),
+          const SizedBox(height: 4),
+          const SectionTitle('Atalhos'),
           GridView.count(
-            crossAxisCount: 2,
+            crossAxisCount: 3,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.5,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.05,
             children: [
               _Quick(
-                  icon: Icons.add_box_outlined,
-                  title: 'Novo cômodo',
-                  subtitle: 'Digite as medidas',
+                  icon: Icons.straighten,
+                  title: 'Medir cômodo',
+                  subtitle: 'Foto, trena ou planta',
+                  onTap: () => onGoTab(2)),
+              _Quick(
+                  icon: Icons.grid_view,
+                  title: 'Planta',
+                  subtitle: 'Desenhar e ver',
                   onTap: () => onGoTab(1)),
               _Quick(
-                  icon: Icons.photo_camera_outlined,
-                  title: 'Medir por foto',
-                  subtitle: 'Com referência',
-                  onTap: () => onGoTab(2)),
+                  icon: Icons.calculate_outlined,
+                  title: 'Calculadora',
+                  subtitle: 'Tinta, piso...',
+                  onTap: () => _openCalc(context)),
               _Quick(
-                  icon: Icons.upload_file,
-                  title: 'Importar planta',
-                  subtitle: 'Foto, imagem ou PDF',
-                  onTap: () => onGoTab(2)),
-              _Quick(
-                  icon: Icons.photo_library_outlined,
-                  title: 'Diário da obra',
-                  subtitle: 'Fotos, gastos e raio-X',
-                  onTap: () => onGoTab(3)),
-              _Quick(
-                  icon: Icons.payments_outlined,
-                  title: 'Gastos',
-                  subtitle: 'Real x previsto',
+                  icon: Icons.shopping_cart_outlined,
+                  title: 'Compras',
+                  subtitle: 'Lista da obra',
                   onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute<void>(
-                          builder: (_) => const ExpensesScreen()))),
+                          builder: (_) => const ShoppingScreen()))),
               _Quick(
-                  icon: Icons.backup_outlined,
-                  title: 'Backup',
-                  subtitle: 'Salvar ou restaurar',
-                  onTap: () => onGoTab(4)),
+                  icon: Icons.photo_library_outlined,
+                  title: 'Diário',
+                  subtitle: 'Fotos da obra',
+                  onTap: () => onGoTab(3)),
+              _Quick(
+                  icon: Icons.checklist,
+                  title: 'Tarefas',
+                  subtitle: 'Por fase',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                          builder: (_) => const TasksScreen()))),
             ],
           ),
-          if (p.expenses.isNotEmpty || p.budgetTotal > 0) ...[
-            const SizedBox(height: 12),
-            InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => Navigator.push(
+          const SizedBox(height: 4),
+          _nextTasks(context, p),
+          const SizedBox(height: 8),
+          const SectionTitle('Mais'),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            ActionChip(
+              avatar: const Icon(Icons.view_in_ar, size: 18),
+              label: const Text('Ver em 3D'),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => const House3DScreen())),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.upload_file, size: 18),
+              label: const Text('Importar planta'),
+              onPressed: () => onGoTab(2),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.payments_outlined, size: 18),
+              label: const Text('Gastos'),
+              onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
                       builder: (_) => const ExpensesScreen())),
-              child: Panel(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      p.budgetTotal > 0
-                          ? 'Gastos: ${fmtMoney(p.spentTotal)} de ${fmtMoney(p.budgetTotal)}'
-                          : 'Gastos: ${fmtMoney(p.spentTotal)}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    if (p.budgetTotal > 0) ...[
-                      const SizedBox(height: 8),
-                      BudgetBar(spent: p.spentTotal, budget: p.budgetTotal),
-                    ],
-                  ],
-                ),
-              ),
             ),
-          ],
+            ActionChip(
+              avatar: const Icon(Icons.backup_outlined, size: 18),
+              label: const Text('Backup'),
+              onPressed: () => onGoTab(4),
+            ),
+          ]),
           const SizedBox(height: 16),
           if (lastPhoto != null)
             InkWell(
@@ -229,12 +188,260 @@ class HomeScreen extends StatelessWidget {
                 ]),
               ),
             )
-          else
+          else if (p.rooms.isEmpty)
             const TipBox(
-                'comece criando os cômodos na aba Planta ou importando a planta '
-                'do arquiteto na aba Medir. Tudo é salvo automaticamente.',
+                'importe a planta do arquiteto em Medir → Importar planta: o '
+                'app lê os cômodos e as áreas sozinho. Ou crie os cômodos na '
+                'aba Planta. Tudo é salvo automaticamente.',
                 title: 'Primeiros passos'),
         ],
+      ),
+    );
+  }
+
+  /// Nome da casa, área construída e ampliação planejada.
+  Widget _summary(BuildContext context, Project p) {
+    final fromPlan = p.builtArea != null && p.builtArea! > 0;
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Text(p.name,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              tooltip: 'Renomear',
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              onPressed: () => _rename(context),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: Stat(
+                    value: '${fmtNum(p.builtAreaShown, 1)} m²',
+                    label: fromPlan ? 'construída (planta)' : 'construída')),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Stat(
+                    value: '+${fmtNum(p.areaOf(Layer.futuro), 1)} m²',
+                    label: 'ampliação',
+                    color: kOrange,
+                    background: kOrangeSoft)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Stat(
+                    value: '${p.roomsIn(Layer.existente).length}',
+                    label: 'cômodos')),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  /// Progresso geral da obra pelas tarefas concluídas.
+  Widget _progress(BuildContext context, Project p) {
+    final pr = ObraProgress.of(p.tasks);
+    void open() => Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => const TasksScreen()));
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: open,
+      child: Panel(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Text('Progresso da obra',
+                    style: TextStyle(color: kMuted, fontSize: 13)),
+              ),
+              Icon(Icons.chevron_right, color: kMuted),
+            ]),
+            if (pr.total == 0) ...[
+              const SizedBox(height: 4),
+              const Text('Cadastre as tarefas de cada fase para acompanhar '
+                  'o andamento.'),
+            ] else ...[
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('${pr.percent}%',
+                    style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: kGreenDark)),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Text('${pr.done} de ${pr.total} tarefas concluídas',
+                      style: TextStyle(color: kMuted)),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              ProgressBar(fraction: pr.fraction),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Orçamento previsto, gasto real, diferença e alerta acima de 90%.
+  Widget _money(BuildContext context, Project p) {
+    final f = FinanceSummary.of(p);
+    void open() => Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => const ExpensesScreen()));
+    final diffLabel = f.difference >= 0 ? 'sobrando' : 'estourou';
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: open,
+      child: Panel(
+        borderColor: f.over
+            ? kDanger
+            : f.alert
+                ? kOrange
+                : kLine,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Text('Dinheiro da obra',
+                    style: TextStyle(color: kMuted, fontSize: 13)),
+              ),
+              Icon(Icons.chevron_right, color: kMuted),
+            ]),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(
+                  child: Stat(
+                      value: f.hasBudget ? fmtMoney(f.budget) : '—',
+                      label: f.budgetFromTasks
+                          ? 'previsto (tarefas)'
+                          : 'previsto')),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Stat(value: fmtMoney(f.spent), label: 'gasto real')),
+            ]),
+            if (f.hasBudget) ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    '${fmtMoney(f.difference.abs())} $diffLabel',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: f.over ? kDanger : kGreenDark),
+                  ),
+                ),
+                Text('${f.usedPercent}% usado',
+                    style: TextStyle(color: kMuted)),
+              ]),
+              const SizedBox(height: 6),
+              BudgetBar(spent: f.spent, budget: f.budget),
+              if (f.alert) ...[
+                const SizedBox(height: 8),
+                Row(children: [
+                  Icon(Icons.warning_amber_rounded,
+                      color: f.over ? kDanger : kOrangeDark, size: 20),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      f.over
+                          ? 'O gasto passou do previsto. Confira as fases em Gastos.'
+                          : 'Já foi mais de 90% do previsto. Atenção aos próximos gastos.',
+                      style: TextStyle(
+                          color: f.over ? kDanger : kOrangeDark,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ]),
+              ],
+            ] else ...[
+              const SizedBox(height: 6),
+              Text(
+                'Defina o previsto de cada fase em Gastos (ou o custo estimado '
+                'das tarefas) para acompanhar o orçamento.',
+                style: TextStyle(color: kMuted, fontSize: 13),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// As próximas 3 tarefas pendentes, com fase e prazo.
+  Widget _nextTasks(BuildContext context, Project p) {
+    final next = nextTasks(p.tasks);
+    final now = DateTime.now();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          const Expanded(child: SectionTitle('Próximas tarefas')),
+          TextButton(
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute<void>(builder: (_) => const TasksScreen())),
+            child: Text(next.isEmpty ? 'Abrir' : 'Ver todas'),
+          ),
+        ]),
+        if (next.isEmpty)
+          Text(
+            p.tasks.isEmpty
+                ? 'Nenhuma tarefa ainda. Toque em Tarefas para cadastrar.'
+                : 'Tudo concluído por aqui.',
+            style: TextStyle(color: kMuted),
+          )
+        else
+          for (final t in next)
+            TaskTile(task: t, project: p, now: now, showStage: true),
+      ],
+    );
+  }
+
+  /// Escolhe o cômodo e abre a calculadora de materiais.
+  void _openCalc(BuildContext context) {
+    final p = StoreScope.read(context).current;
+    void go(String id) => Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => CalcScreen(roomId: id)));
+    if (p.rooms.isEmpty) {
+      showMessage(context, 'Crie ou importe os cômodos primeiro (aba Planta).');
+      onGoTab(1);
+      return;
+    }
+    if (p.rooms.length == 1) {
+      go(p.rooms.first.id);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Calculadora de qual cômodo?',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+            for (final r in p.rooms)
+              ListTile(
+                leading: Icon(r.layer == Layer.futuro
+                    ? Icons.add_home_outlined
+                    : Icons.crop_square),
+                title: Text(r.name),
+                subtitle: Text('${fmtNum(r.area, 1)} m²'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  go(r.id);
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -334,7 +541,7 @@ class _Quick extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -344,8 +551,12 @@ class _Quick extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12, color: kMuted)),
                   ],
                 ),

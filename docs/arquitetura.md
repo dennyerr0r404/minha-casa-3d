@@ -7,7 +7,8 @@ Versão 0.3.0 · atualizado em 17/12/2026
 - **Flutter** (Android), Material 3, textos em português do Brasil.
 - **Sem servidor:** dados, fotos e plantas ficam na pasta do app no celular. O único recurso de "inteligência" (leitura de texto da planta) roda no aparelho com o ML Kit.
 - **Estado:** um `AppStore` (`lib/store.dart`, `ChangeNotifier`) publicado na árvore por `StoreScope` (`InheritedNotifier`). Telas leem com `StoreScope.of(context)` (redesenham ao mudar) ou `StoreScope.read(context)` (em ações).
-- **Modelo:** `lib/models.dart` (`Project`, `Room`, `PhotoPin`, `Expense`, `InfraMark`, `PlanBackground`...), todos com `toJson`/`fromJson`.
+- **Modelo:** `lib/models.dart` (`Project`, `Room`, `PhotoPin`, `Expense`, `InfraMark`, `PlanBackground`, `ObraTask`...), todos com `toJson`/`fromJson`.
+- **Lógica sem Flutter** (testável com Dart puro): `plan_reader.dart`, `plan_review.dart`, `obra_summary.dart`, `calculator.dart`, `models.dart`, `migration.dart`, `trash.dart`.
 
 ## Dados no celular
 
@@ -19,7 +20,7 @@ Versão 0.3.0 · atualizado em 17/12/2026
 | pontos de restauração | Uma cópia por dia de uso (14 dias) |
 
 - **Gravação:** até 0,4 s depois de cada alteração e ao ir para segundo plano; arquivo temporário + troca de nome (não corrompe se o app fechar no meio).
-- **Formato:** `kDataVersion` em `lib/migration.dart`. Ao mudar o formato, aumente o número e escreva a migração em `migrateAppData` (o arquivo antigo é guardado como `minha_casa_3d.vN.json`).
+- **Formato:** `kDataVersion` em `lib/migration.dart` (3 desde a 0.4.0: tarefas e área construída). Ao mudar o formato, aumente o número e escreva a migração em `migrateAppData` (o arquivo antigo é guardado como `minha_casa_3d.vN.json`).
 - **Desfazer:** `ProjectHistory` (`lib/history.dart`), 40 passos. Toda alteração de projeto passa por `store.changed()`, que registra um passo. Agrupe numa só chamada o que deve ser desfeito junto (exemplo: planta importada + cômodos).
 - **Ajustes** que não são do projeto (tema, guia) vão em `settings` e **não** passam pelo desfazer.
 
@@ -28,12 +29,14 @@ Versão 0.3.0 · atualizado em 17/12/2026
 `main.dart` (abas) → `home_screen`, `plan_screen`, `measure_screen`,
 `obra_screen`, `export_screen`. Telas de detalhe: `room_screen`,
 `calc_screen`, `house_3d_screen`, `import_plan_screen` →
-`plan_review_screen`, `plan_measure_screen`, `settings_screen`,
-`guide_screen`.
+`plan_review_screen` (com `widgets/plan_rooms_editor.dart`),
+`plan_measure_screen`, `tasks_screen`, `settings_screen`, `guide_screen`.
 
 ## Funções com documento próprio
 
 - [Leitura automática da planta](leitura-automatica-da-planta.md)
+- [Teste com planta real](teste-planta-real.md)
+- [Painel e tarefas da obra](painel-e-tarefas.md)
 - [Tema escuro](tema-escuro.md) — inclui as regras de cor para todo código novo
 
 ## Testes
@@ -50,9 +53,15 @@ flutter test
 | `geometry_test.dart` | Cômodos em L, aberturas, 3D, raio-X |
 | `data_safety_test.dart` | Desfazer, lixeira, restauração, edição com o dedo |
 | `plan_reader_test.dart` | Leitura da planta (cotas, escala, cômodos) |
+| `room_rects_test.dart` | Paredes de cada cômodo |
+| `plan_review_test.dart` | Medidas escritas, áreas, total, divergência |
+| `plan_real_cases_test.dart` | Casos da planta real e da foto |
+| `obra_test.dart` | Painel, tarefas, migração e lixeira |
 | `theme_test.dart` | Tema e contraste |
 
-`lib/plan_reader.dart` não usa Flutter: dá para testar a lógica com o Dart puro.
+A lógica da leitura e do painel não usa Flutter: dá para testar com o Dart
+puro. Para testar a leitura com uma planta de verdade fora do celular, veja
+o roteiro em [teste-planta-real.md](teste-planta-real.md).
 
 ## Gerar o APK (GitHub Actions)
 
