@@ -7,6 +7,7 @@ import '../geometry3d.dart';
 import '../models.dart';
 import '../store.dart';
 import '../ui.dart';
+import 'leisure_screen.dart';
 import 'room_screen.dart';
 
 /// Casa em 3D: paredes levantadas com o pé-direito de cada cômodo,
@@ -62,8 +63,8 @@ class _House3DScreenState extends State<House3DScreen> {
         _zoom = 1;
       });
 
-  Camera3D? _camera(Iterable<Room> rooms, Size size) {
-    final b = houseBounds(rooms);
+  Camera3D? _camera(Iterable<Room> rooms, Iterable<LeisureArea> leisure, Size size) {
+    final b = sceneBounds(rooms, leisure);
     if (b == null || size.isEmpty) return null;
     final (x0, z0, x1, z1) = b;
     final radius = math.max(
@@ -109,7 +110,7 @@ class _House3DScreenState extends State<House3DScreen> {
     }
 
     // Chão em volta da casa, com grade de 1 m.
-    final b = houseBounds(rooms)!;
+    final b = sceneBounds(rooms, p.leisure)!;
     final (x0, z0, x1, z1) = b;
     final gx0 = (x0 - 2).floorToDouble(), gz0 = (z0 - 2).floorToDouble();
     final gx1 = (x1 + 2).ceilToDouble(), gz1 = (z1 + 2).ceilToDouble();
@@ -142,7 +143,10 @@ class _House3DScreenState extends State<House3DScreen> {
           const Color(0x1A17201C), null));
     }
 
-    final faces = buildHouseFaces(rooms, wallCut: _lowWalls ? 1.0 : null);
+    final faces = [
+      ...buildLeisureFaces(p.leisure),
+      ...buildHouseFaces(rooms, wallCut: _lowWalls ? 1.0 : null),
+    ];
     final floors = faces.where((f) => f.kind == FaceKind.floor).toList()
       ..sort((a, b) => depth(b.points).compareTo(depth(a.points)));
     final rest = faces.where((f) => f.kind != FaceKind.floor).toList()
@@ -172,6 +176,11 @@ class _House3DScreenState extends State<House3DScreen> {
         labels.add(_Label(Offset(s.$1, s.$2),
             '${r.name}\n${fmtNum(r.area, 1)} m²', r.layer == Layer.futuro));
       }
+      for (final a in p.leisure) {
+        final s = cam.project(V3(a.x + a.width / 2, 0.05, a.y + a.length / 2));
+        if (s == null) continue;
+        labels.add(_Label(Offset(s.$1, s.$2), a.name, true));
+      }
     }
 
     final lines = <_Line>[];
@@ -195,11 +204,14 @@ class _House3DScreenState extends State<House3DScreen> {
 
   void _onTap(Offset pos) {
     for (final f in _faces.reversed) {
-      if (f.roomId != null && f.path.contains(pos)) {
+      final id = f.roomId;
+      if (id != null && f.path.contains(pos)) {
         Navigator.push(
             context,
             MaterialPageRoute<void>(
-                builder: (_) => RoomScreen(roomId: f.roomId!)));
+                builder: (_) => id.startsWith('lazer:')
+                    ? LeisureDetailScreen(areaId: id.substring(6))
+                    : RoomScreen(roomId: id)));
         return;
       }
     }
@@ -248,7 +260,7 @@ class _House3DScreenState extends State<House3DScreen> {
                           style: TextStyle(color: kMuted)))
                   : LayoutBuilder(builder: (context, box) {
                       final size = box.biggest;
-                      final cam = _camera(rooms, size);
+                      final cam = _camera(rooms, p.leisure, size);
                       if (cam == null) return const SizedBox.shrink();
                       final (faces, labels, lines) = _project(p, rooms, cam);
                       _faces = faces;

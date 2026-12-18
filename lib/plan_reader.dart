@@ -1120,6 +1120,7 @@ List<PxRect?> findRoomRects(
   List<PxRect?>? wallToWall,
   bool wallToWallOnly = false,
   List<RoomCut?>? cuts,
+  List<List<(double, double)>?>? polys,
 }) {
   final w = g.width, h = g.height, n = w * h;
   final out = List<PxRect?>.filled(seeds.length, null);
@@ -1179,8 +1180,9 @@ List<PxRect?> findRoomRects(
     if (pending.isEmpty) break;
     final got = List<PxRect?>.filled(seeds.length, null);
     final gotCuts = List<RoomCut?>.filled(seeds.length, null);
+    final gotPolys = List<List<(double, double)>?>.filled(seeds.length, null);
     _fillRooms(make(), w, h, seeds, imageScale, grow, grayMpp, got,
-        expectedAreas, gotCuts);
+        expectedAreas, gotCuts, gotPolys);
     // Contornos de parede a parede do jeito A, sem filtro pela área escrita
     // (para conferir a escala pelas áreas).
     if (wallToWall != null && identical(make, passes.first.$1)) {
@@ -1195,13 +1197,17 @@ List<PxRect?> findRoomRects(
       final exp = expectedAreas != null && k < expectedAreas.length
           ? expectedAreas[k]
           : null;
+      // Parede inclinada: a área é a do contorno, não a da caixa.
+      final pg = gotPolys[k];
+      final frac = pg == null ? 1.0 : _polyFraction(pg, rect);
       final diff = exp == null || exp <= 0
           ? 0.0
-          : (rect.areaM2(metersPerPixel) - exp).abs() / exp;
+          : (rect.areaM2(metersPerPixel) * frac - exp).abs() / exp;
       if (diff < best[k]) {
         best[k] = diff;
         out[k] = rect;
         if (cuts != null && k < cuts.length) cuts[k] = gotCuts[k];
+        if (polys != null && k < polys.length) polys[k] = pg;
       }
     }
   }
@@ -1210,6 +1216,7 @@ List<PxRect?> findRoomRects(
     if (out[k] != null && best[k] > _areaReject) {
       out[k] = null;
       if (cuts != null && k < cuts.length) cuts[k] = null;
+      if (polys != null && k < polys.length) polys[k] = null;
     }
   }
   // Áreas abertas (varanda, serviço, garagem): usa as paredes que existem
@@ -1405,7 +1412,9 @@ Uint8List _window(Uint8List m, int w, int h, int r, bool rows, bool all) {
 /// e grava em [out] os contornos confiáveis.
 void _fillRooms(Uint8List wall, int w, int h, List<(double, double)> seeds,
     double imageScale, int r, double grayMpp, List<PxRect?> out,
-    [List<double?>? expected, List<RoomCut?>? cuts]) {
+    [List<double?>? expected,
+    List<RoomCut?>? cuts,
+    List<List<(double, double)>?>? polys]) {
   final n = w * h;
   final label = Int32List(n); // 0 = ainda não pintado
   final queue = Int32List(n);
@@ -1505,12 +1514,178 @@ void _fillRooms(Uint8List wall, int w, int h, List<(double, double)> seeds,
     out[k] = PxRect(x0 / imageScale, y0 / imageScale, x1 / imageScale,
         y1 / imageScale);
     if (cuts != null && k < cuts.length) {
-      final c = _cornerCut(label, w, id, minX, minY, maxX, maxY);
-      cuts[k] = c == null
-          ? null
-          : RoomCut(c.$1, c.$2 / imageScale, c.$3 / imageScale);
+      // Parede inclinada primeiro (um triângulo faltando parece um L).
+      final pg = polys != null && k < polys.length
+          ? regionPolygon(label, w, id, minX, minY, maxX, maxY, count, r)
+          : null;
+      if (pg != null) {
+        polys![k] = [for (final (x, y) in pg) (x / imageScale, y / imageScale)];
+        cuts[k] = null;
+      } else {
+        final c = _cornerCut(label, w, id, minX, minY, maxX, maxY);
+        cuts[k] = c == null
+            ? null
+            : RoomCut(c.$1, c.$2 / imageScale, c.$3 / imageScale);
+      }
     }
   }
+}
+
+/// Parte da caixa [rect] coberta pelo contorno [pg] (pixels da imagem).
+double _polyFraction(List<(double, double)> pg, PxRect rect) {
+  var a = 0.0;
+  for (var i = 0; i < pg.length; i++) {
+    final (ax, ay) = pg[i];
+    final (bx, by) = pg[(i + 1) % pg.length];
+    a += ax * by - bx * ay;
+  }
+  final box = rect.width * rect.height;
+  if (box <= 0) return 1;
+  final f = a.abs() / 2 / box;
+  return f > 0.3 && f <= 1.05 ? math.min(f, 1.0) : 1.0;
+}
+
+/// Contorno do piso pintado do cômodo [id] quando ele tem parede
+/// inclinada: pega a ponta esquerda e a direita de cada linha, simplifica
+/// (Douglas-Peucker) e devolve os cantos já afastados [grow] pixels (até a
+/// face da parede), no sentido horário da tela. Devolve null se o piso é
+/// retangular (ou em L), se não há parede inclinada de verdade ou se o
+/// contorno não bate com a área pintada.
+List<(double, double)>? regionPolygon(Int32List label, int w, int id, int minX,
+    int minY, int maxX, int maxY, int count, int grow) {
+  final bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (bw < 12 || bh < 12) return null;
+  if (count > bw * bh * 0.93) return null; // praticamente retângulo
+  final left = <(double, double)>[], right = <(double, double)>[];
+  int? firstL, firstR, lastL, lastR;
+  for (var y = minY; y <= maxY; y++) {
+    int? a, b;
+    for (var x = minX; x <= maxX; x++) {
+      if (label[y * w + x] == id) {
+        a ??= x;
+        b = x;
+      }
+    }
+    if (a == null || b == null) continue;
+    firstL ??= a;
+    firstR ??= b + 1;
+    lastL = a;
+    lastR = b + 1;
+    left.add((a.toDouble(), y + 0.5));
+    right.add(((b + 1).toDouble(), y + 0.5));
+  }
+  if (left.length < 6) return null;
+  final pts = <(double, double)>[
+    (firstL!.toDouble(), minY.toDouble()),
+    (firstR!.toDouble(), minY.toDouble()),
+    ...right,
+    (lastR!.toDouble(), maxY + 1.0),
+    (lastL!.toDouble(), maxY + 1.0),
+    ...left.reversed,
+  ];
+  final eps = math.max(2.0, 0.025 * math.max(bw, bh));
+  var simple = _rdp([...pts, pts.first], eps)..removeLast();
+  // Tira cantos quase alinhados com os vizinhos.
+  bool changed;
+  do {
+    changed = false;
+    for (var i = 0; i < simple.length && simple.length > 3; i++) {
+      final a = simple[(i - 1 + simple.length) % simple.length];
+      final b = simple[i];
+      final c = simple[(i + 1) % simple.length];
+      if (_segDist(b, a, c) < eps * 0.6) {
+        simple.removeAt(i);
+        changed = true;
+        break;
+      }
+    }
+  } while (changed);
+  if (simple.length < 3 || simple.length > 10) return null;
+  // Tem que ter parede inclinada comprida (mais de 10° fora do esquadro).
+  final big = math.max(bw, bh);
+  var slanted = false;
+  for (var i = 0; i < simple.length; i++) {
+    final (ax, ay) = simple[i];
+    final (bx, by) = simple[(i + 1) % simple.length];
+    final len = math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+    if (len < big * 0.15) continue;
+    var ang = math.atan2((by - ay).abs(), (bx - ax).abs()) * 180 / math.pi;
+    ang = math.min(ang, 90 - ang);
+    if (ang >= 10) slanted = true;
+  }
+  if (!slanted) return null;
+  // A área do contorno tem que bater com o piso pintado.
+  var area = 0.0;
+  for (var i = 0; i < simple.length; i++) {
+    final (ax, ay) = simple[i];
+    final (bx, by) = simple[(i + 1) % simple.length];
+    area += ax * by - bx * ay;
+  }
+  area = area.abs() / 2;
+  if ((area - count).abs() / count > 0.08) return null;
+  return _offsetPolygon(simple, grow.toDouble());
+}
+
+List<(double, double)> _rdp(List<(double, double)> p, double eps) {
+  if (p.length < 3) return List.of(p);
+  var best = -1.0;
+  var at = 0;
+  for (var i = 1; i < p.length - 1; i++) {
+    final d = _segDist(p[i], p.first, p.last);
+    if (d > best) {
+      best = d;
+      at = i;
+    }
+  }
+  if (best <= eps) return [p.first, p.last];
+  final a = _rdp(p.sublist(0, at + 1), eps);
+  final b = _rdp(p.sublist(at), eps);
+  return [...a.sublist(0, a.length - 1), ...b];
+}
+
+/// Distância do ponto [q] ao segmento [a]-[b].
+double _segDist((double, double) q, (double, double) a, (double, double) b) {
+  final (qx, qy) = q;
+  final (ax, ay) = a;
+  final (bx, by) = b;
+  final dx = bx - ax, dy = by - ay;
+  final l2 = dx * dx + dy * dy;
+  if (l2 == 0) return math.sqrt((qx - ax) * (qx - ax) + (qy - ay) * (qy - ay));
+  final t = (((qx - ax) * dx + (qy - ay) * dy) / l2).clamp(0.0, 1.0);
+  final px = ax + dx * t, py = ay + dy * t;
+  return math.sqrt((qx - px) * (qx - px) + (qy - py) * (qy - py));
+}
+
+/// Afasta cada parede [d] pixels para fora (contorno no sentido horário
+/// da tela) e devolve os novos cantos.
+List<(double, double)> _offsetPolygon(List<(double, double)> p, double d) {
+  final n = p.length;
+  final lines = <(double, double, double, double)>[]; // ponto + direção
+  for (var i = 0; i < n; i++) {
+    final (ax, ay) = p[i];
+    final (bx, by) = p[(i + 1) % n];
+    final len = math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+    if (len == 0) {
+      lines.add((ax, ay, 1, 0));
+      continue;
+    }
+    final ux = (bx - ax) / len, uy = (by - ay) / len;
+    // Normal para fora: (uy, -ux).
+    lines.add((ax + uy * d, ay - ux * d, ux, uy));
+  }
+  final out = <(double, double)>[];
+  for (var i = 0; i < n; i++) {
+    final (px, py, ux, uy) = lines[(i - 1 + n) % n];
+    final (qx, qy, vx, vy) = lines[i];
+    final den = ux * vy - uy * vx;
+    if (den.abs() < 1e-9) {
+      out.add((qx, qy));
+      continue;
+    }
+    final t = ((qx - px) * vy - (qy - py) * vx) / den;
+    out.add((px + ux * t, py + uy * t));
+  }
+  return out;
 }
 
 /// Recorte em L de um cômodo: canto (0 = cima-esq., 1 = cima-dir.,

@@ -51,6 +51,9 @@ jobs:
           # ("Não deu para ler a planta sozinho"). Desligado: o APK fica um
           # pouco maior, mas o leitor vai inteiro.
           printf '\nandroid {\n    buildTypes {\n        getByName("release") {\n            isMinifyEnabled = false\n            isShrinkResources = false\n            proguardFiles("proguard-rules.pro")\n        }\n    }\n}\n' >> android/app/build.gradle.kts
+          # Medir com a câmera em realidade aumentada (ARCore opcional):
+          # tela nativa, canal com o app, permissão da câmera e biblioteca.
+          python3 android_extra/patch_android.py
 
       # Opcional: com o segredo ANDROID_KEYSTORE_BASE64 configurado, todas as
       # versões saem com a mesma assinatura e instalam por cima da anterior

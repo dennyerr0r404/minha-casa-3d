@@ -203,22 +203,32 @@ class _RoomScreenState extends State<RoomScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DropdownButtonFormField<CutCorner>(
-                  initialValue: r.cut,
+                DropdownButtonFormField<String>(
+                  key: ValueKey('${r.id}-shape-${r.isPoly}-${r.cut.name}'),
+                  initialValue: r.isPoly ? 'livre' : r.cut.name,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Formato'),
                   items: [
                     for (final c in CutCorner.values)
                       DropdownMenuItem(
-                        value: c,
+                        value: c.name,
                         child: Text(c == CutCorner.none
                             ? 'Retangular'
                             : 'Em L · ${c.label.toLowerCase()}'),
                       ),
+                    const DropdownMenuItem(
+                        value: 'livre',
+                        child: Text('Livre (paredes inclinadas)')),
                   ],
-                  onChanged: (c) {
-                    if (c == null) return;
+                  onChanged: (v) {
+                    if (v == null) return;
                     setState(() {
+                      if (v == 'livre') {
+                        if (!r.isPoly) r.setCorners(r.outline);
+                        return;
+                      }
+                      final c = CutCorner.values.byName(v);
+                      if (r.isPoly) r.makeRectangular();
                       if (c != CutCorner.none && r.cut == CutCorner.none) {
                         r.cutWidth = (r.width / 2 * 100).roundToDouble() / 100;
                         r.cutLength = (r.length / 2 * 100).roundToDouble() / 100;
@@ -228,6 +238,69 @@ class _RoomScreenState extends State<RoomScreen> {
                     store.changed();
                   },
                 ),
+                if (r.isPoly) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Mude o comprimento de cada parede aqui ou arraste os '
+                    'cantos na planta (modo mover). "+" entorta a parede com '
+                    'um canto novo no meio.',
+                    style: TextStyle(fontSize: 12, color: kMuted, height: 1.35),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final w in r.walls)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(children: [
+                        Expanded(
+                          child: NumberField(
+                            key: ValueKey(
+                                '${r.id}-edge-${w.index}-${r.walls.length}'),
+                            label: 'Parede ${w.index + 1}'
+                                '${w.slanted ? ' (inclinada)' : ''}',
+                            suffix: 'm',
+                            value: w.length,
+                            min: 0.1,
+                            max: 40,
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() {
+                                r.setEdgeLength(w.index, v);
+                                _width.text = fmtNum(r.width);
+                                _length.text = fmtNum(r.length);
+                              });
+                              store.changed();
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Canto novo no meio desta parede',
+                          icon: const Icon(Icons.add_circle_outline),
+                          onPressed: () {
+                            setState(() {
+                              r.insertCorner(w.index);
+                              _width.text = fmtNum(r.width);
+                              _length.text = fmtNum(r.length);
+                            });
+                            store.changed();
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Tirar o canto do começo desta parede',
+                          icon: const Icon(Icons.remove_circle_outline),
+                          onPressed: r.walls.length <= 3
+                              ? null
+                              : () {
+                                  setState(() {
+                                    r.removeCorner(w.index);
+                                    _width.text = fmtNum(r.width);
+                                    _length.text = fmtNum(r.length);
+                                  });
+                                  store.changed();
+                                },
+                        ),
+                      ]),
+                    ),
+                ],
                 if (r.isL) ...[
                   const SizedBox(height: 12),
                   Row(children: [

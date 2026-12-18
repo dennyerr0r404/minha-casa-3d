@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'format.dart';
+import 'leisure.dart';
 import 'models.dart';
 
 final _green = PdfColor.fromHex('#0E6B5C');
@@ -44,14 +45,18 @@ Future<Uint8List> buildProjectPdf(
   final rooms = p.rooms;
 
   pw.Widget plan() {
-    if (rooms.isEmpty) {
+    if (rooms.isEmpty && p.leisure.isEmpty) {
       return pw.Text('Nenhum cômodo desenhado ainda.',
           style: pw.TextStyle(color: _muted));
     }
-    final minX = rooms.map((r) => r.x).reduce(math.min);
-    final minY = rooms.map((r) => r.y).reduce(math.min);
-    final maxX = rooms.map((r) => r.x + r.width).reduce(math.max);
-    final maxY = rooms.map((r) => r.y + r.length).reduce(math.max);
+    final boxes = [
+      for (final r in rooms) (r.x, r.y, r.x + r.width, r.y + r.length),
+      for (final a in p.leisure) (a.x, a.y, a.x + a.width, a.y + a.length),
+    ];
+    final minX = boxes.map((b) => b.$1).reduce(math.min);
+    final minY = boxes.map((b) => b.$2).reduce(math.min);
+    final maxX = boxes.map((b) => b.$3).reduce(math.max);
+    final maxY = boxes.map((b) => b.$4).reduce(math.max);
     const maxW = 515.0, maxH = 380.0;
     final s = math.min(maxW / (maxX - minX), maxH / (maxY - minY));
     final w = (maxX - minX) * s, h = (maxY - minY) * s;
@@ -67,6 +72,18 @@ Future<Uint8List> buildProjectPdf(
         pw.CustomPaint(
           size: PdfPoint(w, h),
           painter: (PdfGraphics g, PdfPoint size) {
+            // Áreas de lazer embaixo dos cômodos.
+            for (final a in p.leisure) {
+              final c = PdfColor.fromInt(a.kind.colorValue);
+              // Tom claro (mistura com branco: o PDF não usa transparência aqui).
+              g.setFillColor(PdfColor(0.7 + 0.3 * c.red, 0.7 + 0.3 * c.green, 0.7 + 0.3 * c.blue));
+              g.drawRect(px(a.x), py(a.y + a.length), a.width * s, a.length * s);
+              g.fillPath();
+              g.setStrokeColor(c);
+              g.setLineWidth(1);
+              g.drawRect(px(a.x), py(a.y + a.length), a.width * s, a.length * s);
+              g.strokePath();
+            }
             for (final r in rooms) {
               final future = r.layer == Layer.futuro;
               final pts = r.outline;
@@ -144,6 +161,19 @@ Future<Uint8List> buildProjectPdf(
             }
           },
         ),
+        for (final a in p.leisure)
+          pw.Positioned(
+            left: (a.x - minX) * s,
+            top: (a.y - minY) * s,
+            child: pw.SizedBox(
+              width: a.width * s,
+              height: a.length * s,
+              child: pw.Center(
+                child: pw.Text(a.name,
+                    style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold)),
+              ),
+            ),
+          ),
         for (final r in rooms)
           () {
             final (lx, ly, lw, ll) = r.labelRect;
@@ -160,7 +190,10 @@ Future<Uint8List> buildProjectPdf(
                       pw.Text(r.name,
                           style: pw.TextStyle(
                               fontSize: 8, fontWeight: pw.FontWeight.bold)),
-                      pw.Text('${fmtNum(r.width)} x ${fmtNum(r.length)} m',
+                      pw.Text(
+                          r.isPoly
+                              ? '${fmtNum(r.area, 1)} m²'
+                              : '${fmtNum(r.width)} x ${fmtNum(r.length)} m',
                           style: const pw.TextStyle(fontSize: 7)),
                     ],
                   ),
@@ -238,8 +271,10 @@ Future<Uint8List> buildProjectPdf(
               [
                 r.name,
                 r.layer == Layer.futuro ? 'Futuro' : 'Existente',
-                '${fmtNum(r.width)} x ${fmtNum(r.length)} m'
-                    '${r.isL ? ' (em L)' : ''}',
+                r.isPoly
+                    ? 'formato livre (${r.walls.length} paredes)'
+                    : '${fmtNum(r.width)} x ${fmtNum(r.length)} m'
+                        '${r.isL ? ' (em L)' : ''}',
                 '${fmtNum(r.area)} m²',
                 '${fmtNum(r.netWallArea, 1)} m²',
                 openingsText(r),
@@ -260,6 +295,32 @@ Future<Uint8List> buildProjectPdf(
             'Piso inclui ${fmtNum(p.lossPercent, 0)}% de perda. A pintura '
             'desconta as portas e janelas informadas. Valores são estimativas.',
             style: pw.TextStyle(fontSize: 8, color: _muted)),
+        if (p.leisure.isNotEmpty) ...[
+          _title('Área de lazer'),
+          for (final a in p.leisure) ...[
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 6, bottom: 4),
+              child: pw.Text(
+                  '${a.name} · ${a.kind.label} · ${fmtNum(a.width)} x ${fmtNum(a.length)} m · '
+                  '${calculateLeisure(a).facts.map((f) => '${f.$1}: ${f.$2}').join(' · ')}',
+                  style: const pw.TextStyle(fontSize: 8.5)),
+            ),
+            _table(
+              ['Material ou serviço', 'Quantidade', 'Observação'],
+              [
+                for (final l in calculateLeisure(a).lines)
+                  [
+                    l.name,
+                    '${fmtNum(l.quantity, l.quantity == l.quantity.roundToDouble() ? 0 : 2)} ${l.unit}',
+                    l.note.isEmpty ? '-' : l.note,
+                  ],
+              ],
+            ),
+          ],
+          pw.SizedBox(height: 4),
+          pw.Text('Quantidades estimadas: confira com o fornecedor.',
+              style: pw.TextStyle(fontSize: 8, color: _muted)),
+        ],
         if (p.shopping.isNotEmpty) ...[
           _title('Lista de compras'),
           _table(

@@ -20,7 +20,7 @@ Versão 0.3.0 · atualizado em 17/12/2026
 | pontos de restauração | Uma cópia por dia de uso (14 dias) |
 
 - **Gravação:** até 0,4 s depois de cada alteração e ao ir para segundo plano; arquivo temporário + troca de nome (não corrompe se o app fechar no meio).
-- **Formato:** `kDataVersion` em `lib/migration.dart` (3 desde a 0.4.0: tarefas e área construída). Ao mudar o formato, aumente o número e escreva a migração em `migrateAppData` (o arquivo antigo é guardado como `minha_casa_3d.vN.json`).
+- **Formato:** `kDataVersion` em `lib/migration.dart` (4 desde a 0.6.0: cômodos de formato livre em `Room.poly` e áreas de lazer em `Project.leisure`). Ao mudar o formato, aumente o número e escreva a migração em `migrateAppData` (o arquivo antigo é guardado como `minha_casa_3d.vN.json`).
 - **Desfazer:** `ProjectHistory` (`lib/history.dart`), 40 passos. Toda alteração de projeto passa por `store.changed()`, que registra um passo. Agrupe numa só chamada o que deve ser desfeito junto (exemplo: planta importada + cômodos).
 - **Ajustes** que não são do projeto (tema, guia) vão em `settings` e **não** passam pelo desfazer.
 
@@ -93,3 +93,13 @@ o roteiro em [teste-planta-real.md](teste-planta-real.md).
 | `file_selector` | Escolher PDF e backup |
 | `google_mlkit_text_recognition` | Ler o texto da planta no celular (offline) |
 | `flutter_localizations` | Textos do sistema em português |
+
+
+## Câmera, 360° e lazer (0.6.0)
+
+- `lib/capture_geometry.dart`: contas puras (testadas) da foto 360° (longitude/latitude, câmera virtual, canto do chão → ponto da planta, pé-direito), endireitar cantos em ângulo reto e criar o cômodo num lugar livre.
+- `lib/widgets/pano_view.dart`: visualizador 360° desenhado com `Canvas.drawVertices` (esfera em pedaços de 5°, textura da foto).
+- RA: `android_extra/kotlin/ArMeasureActivity.kt` (ARCore + OpenGL para a câmera, `Canvas` para as linhas) e `MainActivity.kt` (canal `metro_a_metro/ar`: `check` e `measureRoom`). O `android_extra/patch_android.py` copia esses arquivos para a pasta `android/` gerada pelo `flutter create` e acrescenta permissão da câmera, ARCore opcional e a biblioteca `com.google.ar:core`. Lado Flutter: `lib/screens/ar_measure_screen.dart`.
+- Lazer: `lib/leisure.dart` (parâmetros, escolhas e cálculos de piscina, gourmet e jardim; consumos usuais de mercado, editáveis) e `lib/screens/leisure_screen.dart`.
+- Formato livre: `Room.poly` guarda os cantos relativos à caixa do cômodo (0 a 1), então mover e esticar pela largura/comprimento continuam funcionando; portas em parede inclinada usam `OpeningSpec.edge`.
+- Exportar: `lib/dxf_export.dart` (DXF R12 em metros) e `lib/text_report.dart`.

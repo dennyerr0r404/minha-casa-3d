@@ -135,7 +135,7 @@ List<Face3D> buildHouseFaces(
         ));
       }
 
-      final ops = placed.where((p) => p.wall.side == w.side).toList()
+      final ops = placed.where((p) => p.wall.index == w.index).toList()
         ..sort((a, b) => a.start.compareTo(b.start));
       var t = 0.0;
       for (final o in ops) {
@@ -155,6 +155,66 @@ List<Face3D> buildHouseFaces(
     }
   }
   return faces;
+}
+
+/// Piscina, área gourmet e jardim em 3D. As faces levam
+/// `roomId = 'lazer:<id>'` para o toque abrir a área.
+List<Face3D> buildLeisureFaces(Iterable<LeisureArea> areas) {
+  final faces = <Face3D>[];
+  for (final a in areas) {
+    final id = 'lazer:${a.id}';
+    final x0 = a.x, z0 = a.y, x1 = a.x + a.width, z1 = a.y + a.length;
+    List<V3> rect(double ax, double az, double bx, double bz, double h) =>
+        [V3(ax, h, az), V3(bx, h, az), V3(bx, h, bz), V3(ax, h, bz)];
+    switch (a.kind) {
+      case LeisureKind.piscina:
+        // Borda de 30 cm em volta e a água um pouco abaixo.
+        const b = 0.3, edge = 0xFFE8E2D6;
+        faces.addAll([
+          Face3D(rect(x0 - b, z0 - b, x1 + b, z0, 0.02), FaceKind.floor, edge, roomId: id),
+          Face3D(rect(x0 - b, z1, x1 + b, z1 + b, 0.02), FaceKind.floor, edge, roomId: id),
+          Face3D(rect(x0 - b, z0, x0, z1, 0.02), FaceKind.floor, edge, roomId: id),
+          Face3D(rect(x1, z0, x1 + b, z1, 0.02), FaceKind.floor, edge, roomId: id),
+          Face3D(rect(x0, z0, x1, z1, 0.005), FaceKind.floor, 0xFF5DB3E8, roomId: id),
+        ]);
+      case LeisureKind.jardim:
+        faces.add(Face3D(rect(x0, z0, x1, z1, 0.004), FaceKind.floor, 0xFF7DBA6A,
+            roomId: id));
+      case LeisureKind.gourmet:
+        faces.add(Face3D(rect(x0, z0, x1, z1, 0.004), FaceKind.floor, 0xFFD9C7A7,
+            roomId: id));
+        // Bancada encostada no lado de cima: caixa de 90 cm de altura.
+        final len = math.min(a.params['counterLen'] ?? 3.0, a.width);
+        final dep = math.min(a.params['counterDepth'] ?? 0.6, a.length);
+        const h = 0.9, side = 0xFFBFB6A8;
+        final cx1 = x0 + len, cz1 = z0 + dep;
+        faces.addAll([
+          Face3D([V3(x0, 0, cz1), V3(cx1, 0, cz1), V3(cx1, h, cz1), V3(x0, h, cz1)],
+              FaceKind.wall, side, roomId: id),
+          Face3D([V3(cx1, 0, z0), V3(cx1, 0, cz1), V3(cx1, h, cz1), V3(cx1, h, z0)],
+              FaceKind.wall, _shadeColor(side, 0.85), roomId: id),
+          Face3D([V3(x0, 0, z0), V3(x0, 0, cz1), V3(x0, h, cz1), V3(x0, h, z0)],
+              FaceKind.wall, _shadeColor(side, 0.85), roomId: id),
+          Face3D(rect(x0, z0, cx1, cz1, h), FaceKind.wall, 0xFF6E6A66, roomId: id),
+        ]);
+    }
+  }
+  return faces;
+}
+
+/// Caixa (x0, z0, x1, z1) dos cômodos e das áreas de lazer.
+(double, double, double, double)? sceneBounds(
+    Iterable<Room> rooms, Iterable<LeisureArea> leisure) {
+  final b = houseBounds(rooms);
+  double? x0 = b?.$1, z0 = b?.$2, x1 = b?.$3, z1 = b?.$4;
+  for (final a in leisure) {
+    x0 = x0 == null ? a.x : math.min(x0, a.x);
+    z0 = z0 == null ? a.y : math.min(z0, a.y);
+    x1 = x1 == null ? a.x + a.width : math.max(x1, a.x + a.width);
+    z1 = z1 == null ? a.y + a.length : math.max(z1, a.y + a.length);
+  }
+  if (x0 == null) return null;
+  return (x0, z0!, x1!, z1!);
 }
 
 /// Caixa (x0, z0, x1, z1) que envolve os cômodos, em metros.

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'models.dart' show CutCorner, OpeningKind, WallSide;
+import 'models.dart' show CutCorner, OpeningKind, Pt, WallSide;
 import 'plan_reader.dart';
 
 /// Paredes de cada cômodo lidas no desenho: o recorte em L e as aberturas
@@ -37,9 +37,22 @@ class RoomShape {
     this.cutWidth = 0,
     this.cutLength = 0,
     this.openings = const [],
+    this.poly,
   });
 
   final CutCorner cut;
+
+  /// Formato livre (parede inclinada): cantos relativos ao contorno do
+  /// cômodo (0 a 1 em x e y), no sentido horário. null = retângulo ou L.
+  final List<Pt>? poly;
+
+  /// A mesma forma com outros cantos de formato livre.
+  RoomShape withPoly(List<Pt>? p) => RoomShape(
+      cut: p == null ? cut : CutCorner.none,
+      cutWidth: cutWidth,
+      cutLength: cutLength,
+      openings: openings,
+      poly: p);
 
   /// Tamanho do recorte, em metros.
   final double cutWidth, cutLength;
@@ -100,12 +113,25 @@ RoomShape analyzeRoomShape(GrayImage g, PxRect rect,
   // --- Aberturas: vãos no traço grosso, logo fora de cada lado ---
   final wallBand = math.max(2, (0.25 / gm).round());
   final openings = <FoundOpening>[];
-  void scanSide(WallSide side) {
-    final horizontal = side == WallSide.top || side == WallSide.bottom;
-    final start = horizontal ? x0 : y0, end = horizontal ? x1 : y1;
+  /// Procura vãos num lado. [dir] diz para onde fica o lado de fora
+  /// (cima, baixo, esquerda, direita); [line], [segStart] e [segEnd]
+  /// servem para as paredes do recorte do L (dentro da caixa do cômodo).
+  void scanSide(WallSide side,
+      {WallSide? dir, int? line, int? segStart, int? segEnd}) {
+    final d0 = dir ?? side;
+    final horizontal = d0 == WallSide.top || d0 == WallSide.bottom;
+    final start = segStart ?? (horizontal ? x0 : y0);
+    final end = segEnd ?? (horizontal ? x1 : y1);
+    final ln = line ??
+        switch (d0) {
+          WallSide.top => y0,
+          WallSide.bottom => y1,
+          WallSide.left => x0,
+          _ => x1,
+        };
     // Trecho do lado que é parede deste cômodo (sem o recorte).
     var from = start, to = end;
-    if (cut != CutCorner.none) {
+    if (cut != CutCorner.none && dir == null) {
       final cpx = (horizontal ? cutW : cutL) / gm;
       final hitsThisSide = switch (side) {
         WallSide.top =>
@@ -133,11 +159,11 @@ RoomShape analyzeRoomShape(GrayImage g, PxRect rect,
     }
     final n = to - from;
     if (n < 6) return;
-    (int, int) at(int u, int d) => switch (side) {
-          WallSide.top => (u, y0 - d),
-          WallSide.bottom => (u, y1 + d - 1),
-          WallSide.left => (x0 - d, u),
-          _ => (x1 + d - 1, u),
+    (int, int) at(int u, int d) => switch (d0) {
+          WallSide.top => (u, ln - d),
+          WallSide.bottom => (u, ln + d - 1),
+          WallSide.left => (ln - d, u),
+          _ => (ln + d - 1, u),
         };
     final wall = List<bool>.filled(n, false);
     final depth = <int>[];
@@ -210,11 +236,11 @@ RoomShape analyzeRoomShape(GrayImage g, PxRect rect,
         for (var d = 0; d < len; d += 1) {
           // d = 0 é a face de dentro da parede; para dentro do cômodo.
           final u = from + i + k;
-          final (px, py) = switch (side) {
-            WallSide.top => (u, y0 + d),
-            WallSide.bottom => (u, y1 - 1 - d),
-            WallSide.left => (x0 + d, u),
-            _ => (x1 - 1 - d, u),
+          final (px, py) = switch (d0) {
+            WallSide.top => (u, ln + d),
+            WallSide.bottom => (u, ln - 1 - d),
+            WallSide.left => (ln + d, u),
+            _ => (ln - 1 - d, u),
           };
           if (isInk(px, py) && !isThick(px, py)) hits++;
         }
@@ -268,6 +294,24 @@ RoomShape analyzeRoomShape(GrayImage g, PxRect rect,
 
   for (final s in [WallSide.top, WallSide.right, WallSide.bottom, WallSide.left]) {
     scanSide(s);
+  }
+  // Paredes do recorte do L (a deitada e a em pé, dentro da caixa).
+  if (cut != CutCorner.none) {
+    final cwp = (cutW / gm).round(), clp = (cutL / gm).round();
+    final top = cut == CutCorner.topLeft || cut == CutCorner.topRight;
+    final left = cut == CutCorner.topLeft || cut == CutCorner.bottomLeft;
+    if (cwp > 6 && clp > 6 && cwp < x1 - x0 && clp < y1 - y0) {
+      scanSide(WallSide.cutH,
+          dir: top ? WallSide.top : WallSide.bottom,
+          line: top ? y0 + clp : y1 - clp,
+          segStart: left ? x0 : x1 - cwp,
+          segEnd: left ? x0 + cwp : x1);
+      scanSide(WallSide.cutV,
+          dir: left ? WallSide.left : WallSide.right,
+          line: left ? x0 + cwp : x1 - cwp,
+          segStart: top ? y0 : y1 - clp,
+          segEnd: top ? y0 + clp : y1);
+    }
   }
   return RoomShape(
       cut: cut, cutWidth: cutW, cutLength: cutL, openings: openings);

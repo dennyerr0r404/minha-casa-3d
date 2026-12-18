@@ -7,7 +7,8 @@ import 'models.dart';
 ///   compras, gastos, raio-X, medidas na planta importada).
 /// - 3: versão 0.4.0 (tarefas da obra por fase e área construída lida da
 ///   planta importada).
-const int kDataVersion = 3;
+/// - 4: versão 0.6.0 (cômodos de formato livre e áreas de lazer).
+const int kDataVersion = 4;
 
 Map<String, dynamic> _map(Object? v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -63,6 +64,10 @@ Map<String, dynamic> migrateProject(Map<String, dynamic> p, {int from = 1}) {
     // projeto já tinha ficam como estão (nada é renomeado).
     out['tasks'] ??= <dynamic>[];
     out['builtArea'] ??= null;
+  }
+  if (from < 4) {
+    // Cômodos antigos continuam retangulares ou em L (sem 'poly').
+    out['leisure'] ??= <dynamic>[];
   }
   return out;
 }

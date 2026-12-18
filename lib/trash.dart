@@ -8,7 +8,8 @@ enum TrashKind {
   gasto('Gasto'),
   compra('Item da lista de compras'),
   marcacao('Marcação do raio-X'),
-  tarefa('Tarefa da obra');
+  tarefa('Tarefa da obra'),
+  lazer('Área de lazer');
 
   const TrashKind(this.label);
   final String label;
@@ -129,6 +130,7 @@ bool trashItemIsBack(List<Project> projects, TrashItem t) {
     TrashKind.compra => p.shopping.any((r) => r.id == t.itemId),
     TrashKind.marcacao => p.marks.any((r) => r.id == t.itemId),
     TrashKind.tarefa => p.tasks.any((r) => r.id == t.itemId),
+    TrashKind.lazer => p.leisure.any((r) => r.id == t.itemId),
     TrashKind.projeto => false,
   };
 }
@@ -199,6 +201,10 @@ Project restoreTrashItem(List<Project> projects, TrashItem t) {
       if (p.roomById(task.roomId) == null) task.roomId = null;
       final at = (t.payload['index'] as num?)?.toInt() ?? p.tasks.length;
       p.tasks.insert(at.clamp(0, p.tasks.length), task);
+    case TrashKind.lazer:
+      final a = LeisureArea.fromJson(_m(t.payload['item']));
+      final at = (t.payload['index'] as num?)?.toInt() ?? p.leisure.length;
+      p.leisure.insert(at.clamp(0, p.leisure.length), a);
     case TrashKind.projeto:
       break;
   }

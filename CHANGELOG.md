@@ -4,6 +4,35 @@ O número da versão segue `maior.menor.correção`. O número depois do `+` no
 `pubspec.yaml` (por exemplo `0.3.0+4`) é o código de versão do Android, que
 sobe a cada APK publicado.
 
+## 0.6.0 (18/12/2026)
+
+### Novo: medir com a câmera
+- **Câmera em realidade aumentada (RA)**: em Medir → "Escanear com a câmera (RA)". Mire nos cantos do chão e toque em "Marcar canto"; cada parede mostra a medida na hora. O pé-direito sai mirando no teto acima do canto 1. Ao concluir, o app cria o cômodo (retangular, em L ou de formato livre) e você só arrasta para o lugar na planta. Usa o ARCore do Google, **opcional**: o app continua instalando em qualquer celular, e a RA só abre nos compatíveis (o Galaxy S24 é compatível). O celular pode pedir para instalar o "Google Play Services para RA" (grátis).
+- **Foto 360°**: visualizador interativo (arrastar para olhar em volta, pinça para aproximar). Na foto, toque nos cantos do chão e informe a altura da câmera: o app calcula as paredes e cria o cômodo, com pé-direito opcional. Endireita para ângulos retos (pode desligar).
+
+### Novo: área de lazer
+- Atalho **Lazer** na tela inicial: **piscina** (volume em litros, fundo + paredes, vinil, azulejo, pastilha ou fibra, impermeabilizante, argamassa, rejunte, borda, calçada, filtro e bomba sugeridos, cloro do mês, escavação), **churrasqueira / área gourmet** (piso, tampo, rodabanca, tijolos da base, cuba, churrasqueira pré-moldada ou de tijolo refratário, telhas ou laje) e **jardim** (grama em placas, terra vegetal, mudas, aspersores e tubo).
+- Tudo vai para a **lista de compras** com um toque (itens enviados de novo são atualizados, não duplicados), aparece na **planta** (arrastar no modo mover), no **3D** e no **PDF**.
+
+### Novo: planta e cômodos
+- **Cômodo de formato livre** (paredes inclinadas): em Cômodo → Formato → "Livre". Mude o comprimento de cada parede, acrescente ou tire cantos, ou arraste os cantos na planta (modo mover). Área, perímetro, calculadora, portas e janelas, 3D, PDF e DXF usam o desenho real.
+- **Leitura da planta**: parede inclinada vira formato livre sozinha; **portas e janelas na parede do recorte do L** agora são lidas; novo modo **Cantos** na conferência para desenhar qualquer formato (L, inclinado, área externa) tocando nos cantos — com uma área sem contorno selecionada (ex.: varanda), o desenho vai para ela.
+
+### Novo: exportar
+- **Planta em DXF** (AutoCAD, LibreCAD), em metros, com camadas.
+- **Orçamento em texto** para mandar no WhatsApp.
+
+### Dados
+- Formato dos dados 4 (cômodos de formato livre e áreas de lazer). Os dados antigos são convertidos sozinhos; nada é apagado.
+
+### Testado
+- 171 testes automáticos (formato livre, lazer, contas da câmera 360°, parede inclinada e porta no L lidas numa planta de teste, DXF e texto). A planta do usuário continua com o mesmo resultado (Quarto e Salão em L); 100 leituras embaralhadas sem erro.
+- A tela de RA e o visualizador 360° foram testados nas contas (projeção e volta, cômodo medido 3,20 × 3,80 na simulação), mas não num celular de verdade: confira uma parede com a trena no primeiro uso.
+
+### Pendente
+- Trena laser Bluetooth (cada fabricante usa um protocolo próprio).
+- Paredes curvas; leitura automática de áreas externas desenhadas só com piso quadriculado (desenhe no modo Cantos).
+
 ## 0.5.0 (18/12/2026)
 
 ### Corrigido
@@ -24,10 +53,8 @@ sobe a cada APK publicado.
 - A mesma planta fotografada de lado por uma câmera simulada (inclinações de 15 a 40 graus): folha achada, proporção corrigida (0,700 a 0,714 para 0,703 real).
 - 137 testes automáticos; 200 leituras com texto embaralhado sem nenhum erro.
 
-### Pendente
-- Porta ou janela na parede do recorte do L (só nas 4 paredes principais).
-- Desenhar cômodo em polígono livre (continua retângulo; o L sai da leitura ou da edição do cômodo).
-- Paredes inclinadas ou curvas.
+### Pendente (resolvido na 0.6.0)
+- Porta ou janela na parede do recorte do L; polígono livre; paredes inclinadas.
 
 ## 0.4.1 (18/12/2026)
 

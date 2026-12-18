@@ -35,7 +35,8 @@ void main() {
         expect(walls.length, 6, reason: c.name);
         final total = walls.fold(0.0, (s, w) => s + w.length);
         expect(total, closeTo(r.perimeter, 1e-9), reason: c.name);
-        expect(walls.map((w) => w.side).toSet(), WallSide.values.toSet(),
+        expect(walls.map((w) => w.side).toSet(),
+            WallSide.values.where((s) => s != WallSide.slant).toSet(),
             reason: c.name);
       }
     });

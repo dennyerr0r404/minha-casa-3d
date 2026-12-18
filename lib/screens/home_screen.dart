@@ -13,6 +13,9 @@ import 'house_3d_screen.dart';
 import 'settings_screen.dart';
 import 'shopping_screen.dart';
 import 'tasks_screen.dart';
+import 'ar_measure_screen.dart';
+import 'leisure_screen.dart';
+import 'pano_screen.dart';
 
 /// Tela inicial (painel da obra): resumo da casa, progresso, dinheiro,
 /// atalhos, próximas tarefas e troca de projeto.
@@ -113,6 +116,30 @@ class HomeScreen extends StatelessWidget {
                       context,
                       MaterialPageRoute<void>(
                           builder: (_) => const TasksScreen()))),
+              _Quick(
+                  icon: Icons.pool,
+                  title: 'Lazer',
+                  subtitle: 'Piscina, gourmet, jardim',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                          builder: (_) => const LeisureListScreen()))),
+              _Quick(
+                  icon: Icons.view_in_ar,
+                  title: 'Câmera RA',
+                  subtitle: 'Medir apontando',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                          builder: (_) => const ArMeasureScreen()))),
+              _Quick(
+                  icon: Icons.panorama_photosphere,
+                  title: 'Foto 360°',
+                  subtitle: 'Ver e medir',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                          builder: (_) => const PanoListScreen()))),
             ],
           ),
           const SizedBox(height: 4),

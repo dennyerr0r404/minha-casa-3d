@@ -66,7 +66,7 @@ extension CutCornerInfo on CutCorner {
 }
 
 /// Parede do cômodo, como aparece na planta.
-enum WallSide { top, right, bottom, left, cutH, cutV }
+enum WallSide { top, right, bottom, left, cutH, cutV, slant }
 
 extension WallSideInfo on WallSide {
   String get label => switch (this) {
@@ -76,13 +76,14 @@ extension WallSideInfo on WallSide {
         WallSide.left => 'Parede da esquerda',
         WallSide.cutH => 'Parede do recorte (deitada)',
         WallSide.cutV => 'Parede do recorte (em pé)',
+        WallSide.slant => 'Parede inclinada',
       };
 }
 
 /// Segmento de parede de um cômodo, em metros. [ax],[ay] → [bx],[by] seguem
 /// o contorno no sentido horário da tela (y para baixo).
 class Wall {
-  const Wall(this.side, this.ax, this.ay, this.bx, this.by);
+  const Wall(this.side, this.ax, this.ay, this.bx, this.by, {this.index = -1});
 
   final WallSide side;
   final double ax;
@@ -90,26 +91,39 @@ class Wall {
   final double bx;
   final double by;
 
+  /// Posição da parede no contorno do cômodo (-1 = avulsa).
+  final int index;
+
   double get length =>
       math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
 
   bool get horizontal => (ay - by).abs() < 1e-9;
+  bool get vertical => (ax - bx).abs() < 1e-9;
+
+  /// Parede que não é nem deitada nem em pé (cômodo de formato livre).
+  bool get slanted => !horizontal && !vertical;
 
   /// Início usado para posicionar portas e janelas: a ponta da esquerda
-  /// (parede deitada) ou a de cima (parede em pé).
+  /// (parede deitada), a de cima (parede em pé) ou a primeira ponta do
+  /// contorno (parede inclinada).
   double get sx => horizontal ? math.min(ax, bx) : ax;
-  double get sy => horizontal ? ay : math.min(ay, by);
+  double get sy => horizontal ? ay : (slanted ? ay : math.min(ay, by));
 
   /// Direção ao longo da parede, a partir de [sx],[sy].
-  double get ux => horizontal ? 1.0 : 0.0;
-  double get uy => horizontal ? 0.0 : 1.0;
+  double get ux => horizontal
+      ? 1.0
+      : (slanted ? (bx - ax) / length : 0.0);
+  double get uy => horizontal
+      ? 0.0
+      : (slanted ? (by - ay) / length : 1.0);
 
   /// Normal apontando para dentro do cômodo.
   double get nx => length == 0 ? 0.0 : -(by - ay) / length;
   double get ny => length == 0 ? 0.0 : (bx - ax) / length;
 
-  String get offsetLabel =>
-      horizontal ? 'Distância do canto esquerdo' : 'Distância do canto de cima';
+  String get offsetLabel => horizontal
+      ? 'Distância do canto esquerdo'
+      : (slanted ? 'Distância do começo da parede' : 'Distância do canto de cima');
 
   /// Ponto da parede mais próximo de (px, py).
   Pt closest(double px, double py) {
@@ -173,6 +187,7 @@ class OpeningSpec {
     required this.width,
     required this.height,
     this.wall,
+    this.edge,
     this.offset = 0,
     double? sill,
   }) : sill = sill ?? (kind == OpeningKind.janela ? 1.10 : 0.0);
@@ -192,6 +207,10 @@ class OpeningSpec {
   /// a área, sem desenhar).
   WallSide? wall;
 
+  /// Número da parede no contorno, para cômodos de formato livre (onde
+  /// pode haver várias paredes inclinadas). Tem prioridade sobre [wall].
+  int? edge;
+
   /// Distância do início da parede (canto esquerdo ou de cima), em metros.
   double offset;
 
@@ -207,6 +226,7 @@ class OpeningSpec {
         'width': width,
         'height': height,
         'wall': wall?.name,
+        'edge': edge,
         'offset': offset,
         'sill': sill,
       };
@@ -221,6 +241,7 @@ class OpeningSpec {
       width: _d(j['width'], w),
       height: _d(j['height'], h),
       wall: WallSide.values.asNameMap()[j['wall']],
+      edge: (j['edge'] as num?)?.toInt(),
       offset: _d(j['offset']),
       sill: (j['sill'] as num?)?.toDouble(),
     );
@@ -284,7 +305,70 @@ class CalcSettings {
   }
 }
 
-/// Cômodo retangular ou em "L" (retângulo com um canto recortado).
+/// Área de um polígono (fórmula do laço). Positiva no sentido horário da
+/// tela (y para baixo).
+double polygonSignedArea(List<Pt> pts) {
+  var s = 0.0;
+  for (var i = 0; i < pts.length; i++) {
+    final a = pts[i], b = pts[(i + 1) % pts.length];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return s / 2;
+}
+
+/// Ponto dentro do polígono (regra par-ímpar).
+bool pointInPolygon(List<Pt> pts, double px, double py) {
+  var inside = false;
+  for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    final a = pts[i], b = pts[j];
+    if ((a.y > py) != (b.y > py) &&
+        px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/// Converte cantos em metros (em qualquer posição) para o formato livre
+/// do cômodo: caixa que envolve (x, y, largura, comprimento) e cantos
+/// relativos (0 a 1) no sentido horário. Devolve null com menos de 3
+/// cantos ou área quase zero.
+({double x, double y, double width, double length, List<Pt> poly})?
+    normalizePolygon(List<Pt> pts) {
+  // Tira pontos repetidos seguidos.
+  final clean = <Pt>[];
+  for (final p in pts) {
+    if (clean.isEmpty || clean.last.distanceTo(p) > 1e-6) clean.add(p);
+  }
+  if (clean.length > 1 && clean.first.distanceTo(clean.last) <= 1e-6) {
+    clean.removeLast();
+  }
+  if (clean.length < 3) return null;
+  var minX = double.infinity, minY = double.infinity;
+  var maxX = -double.infinity, maxY = -double.infinity;
+  for (final p in clean) {
+    minX = math.min(minX, p.x);
+    minY = math.min(minY, p.y);
+    maxX = math.max(maxX, p.x);
+    maxY = math.max(maxY, p.y);
+  }
+  final w = maxX - minX, l = maxY - minY;
+  if (w < 0.05 || l < 0.05) return null;
+  var ordered = clean;
+  final a = polygonSignedArea(clean);
+  if (a.abs() < 0.01) return null;
+  if (a < 0) ordered = clean.reversed.toList();
+  return (
+    x: minX,
+    y: minY,
+    width: w,
+    length: l,
+    poly: [for (final p in ordered) Pt((p.x - minX) / w, (p.y - minY) / l)],
+  );
+}
+
+/// Cômodo retangular, em "L" (retângulo com um canto recortado) ou de
+/// formato livre (polígono, com paredes inclinadas).
 /// Coordenadas e medidas em metros.
 class Room {
   Room({
@@ -302,6 +386,7 @@ class Room {
     this.cut = CutCorner.none,
     this.cutWidth = 1,
     this.cutLength = 1,
+    this.poly,
   })  : openings = openings ?? [],
         calc = calc ?? CalcSettings();
 
@@ -332,7 +417,94 @@ class Room {
   double cutWidth;
   double cutLength;
 
-  bool get isL => cut != CutCorner.none;
+  /// Formato livre: cantos relativos à caixa do cômodo (0 a 1 em x e y),
+  /// no sentido horário. Como são relativos, mudar a largura ou o
+  /// comprimento estica o desenho junto. null = retangular ou em L.
+  List<Pt>? poly;
+
+  bool get isPoly => poly != null && poly!.length >= 3;
+
+  bool get isL => !isPoly && cut != CutCorner.none;
+
+  /// Passa o cômodo para formato livre com estes cantos (em metros, na
+  /// planta). Devolve false se os cantos não formam um cômodo.
+  bool setCorners(List<Pt> pts) {
+    final n = normalizePolygon(pts);
+    if (n == null) return false;
+    x = n.x;
+    y = n.y;
+    width = n.width;
+    length = n.length;
+    poly = n.poly;
+    cut = CutCorner.none;
+    return true;
+  }
+
+  /// Move um canto do formato livre para (px, py), em metros.
+  bool moveCorner(int i, Pt to) {
+    if (!isPoly) return false;
+    final pts = outline;
+    if (i < 0 || i >= pts.length) return false;
+    pts[i] = to;
+    return setCorners(pts);
+  }
+
+  /// Muda o comprimento da parede [i] do formato livre: a ponta final
+  /// anda na mesma direção da parede.
+  bool setEdgeLength(int i, double len) {
+    if (!isPoly || len < 0.05) return false;
+    final pts = outline;
+    if (i < 0 || i >= pts.length) return false;
+    final a = pts[i], j = (i + 1) % pts.length, b = pts[j];
+    final d = a.distanceTo(b);
+    if (d < 1e-9) return false;
+    pts[j] = Pt(a.x + (b.x - a.x) / d * len, a.y + (b.y - a.y) / d * len);
+    return setCorners(pts);
+  }
+
+  /// Acrescenta um canto no meio da parede [i] (para entortar uma parede).
+  bool insertCorner(int i) {
+    if (!isPoly) return false;
+    final pts = outline;
+    if (i < 0 || i >= pts.length) return false;
+    final a = pts[i], b = pts[(i + 1) % pts.length];
+    pts.insert(i + 1, Pt((a.x + b.x) / 2, (a.y + b.y) / 2));
+    final ok = setCorners(pts);
+    if (ok) {
+      for (final o in openings) {
+        final e = o.edge;
+        if (e != null && e > i) o.edge = e + 1;
+      }
+    }
+    return ok;
+  }
+
+  /// Tira o canto [i] (fica com pelo menos 3).
+  bool removeCorner(int i) {
+    if (!isPoly) return false;
+    final pts = outline;
+    if (pts.length <= 3 || i < 0 || i >= pts.length) return false;
+    pts.removeAt(i);
+    final n = pts.length;
+    final ok = setCorners(pts);
+    if (ok) {
+      for (final o in openings) {
+        final e = o.edge;
+        if (e == null) continue;
+        if (e >= i) o.edge = ((e - 1) % n + n) % n;
+      }
+    }
+    return ok;
+  }
+
+  /// Volta para retangular (mantém a caixa que envolve o desenho).
+  void makeRectangular() {
+    poly = null;
+    cut = CutCorner.none;
+    for (final o in openings) {
+      o.edge = null;
+    }
+  }
 
   /// Largura efetiva do recorte (sempre menor que o cômodo).
   double get cw =>
@@ -342,10 +514,20 @@ class Room {
   double get cl =>
       isL ? math.max(0.0, math.min(math.max(cutLength, 0.1), length - 0.1)) : 0.0;
 
-  double get area => width * length - cw * cl;
+  double get area => isPoly
+      ? polygonSignedArea(outline).abs()
+      : width * length - cw * cl;
 
   /// O perímetro de um "L" é igual ao do retângulo que o envolve.
-  double get perimeter => 2 * (width + length);
+  double get perimeter {
+    if (!isPoly) return 2 * (width + length);
+    var t = 0.0;
+    final pts = outline;
+    for (var i = 0; i < pts.length; i++) {
+      t += pts[i].distanceTo(pts[(i + 1) % pts.length]);
+    }
+    return t;
+  }
 
   /// Área bruta de paredes (sem descontar portas e janelas).
   double get wallArea => perimeter * ceiling;
@@ -377,6 +559,7 @@ class Room {
 
   bool contains(double px, double py) {
     if (px < x || px > x + width || py < y || py > y + length) return false;
+    if (isPoly) return pointInPolygon(outline, px, py);
     final c = cutRect;
     if (c == null) return true;
     final (cx, cy, w, l) = c;
@@ -385,6 +568,9 @@ class Room {
 
   /// Contorno no sentido horário da tela (y para baixo).
   List<Pt> get outline {
+    if (isPoly) {
+      return [for (final p in poly!) Pt(x + p.x * width, y + p.y * length)];
+    }
     final x0 = x, y0 = y, x1 = x + width, y1 = y + length;
     final a = cw, b = cl;
     return switch (cut) {
@@ -414,10 +600,30 @@ class Room {
     final x0 = x, y0 = y, x1 = x + width, y1 = y + length;
     bool eq(double a, double b) => (a - b).abs() < 1e-9;
     final out = <Wall>[];
+    final used = <WallSide>{};
     for (var i = 0; i < pts.length; i++) {
       final a = pts[i], b = pts[(i + 1) % pts.length];
       final horizontal = eq(a.y, b.y);
-      final WallSide side;
+      final vertical = eq(a.x, b.x);
+      var side = WallSide.slant;
+      if (isPoly) {
+        // Formato livre: cada lado da caixa só uma vez; o resto vira
+        // parede do recorte ou inclinada. As portas usam o número.
+        if (horizontal || vertical) {
+          final cand = horizontal
+              ? (eq(a.y, y0)
+                  ? WallSide.top
+                  : (eq(a.y, y1) ? WallSide.bottom : WallSide.cutH))
+              : (eq(a.x, x1)
+                  ? WallSide.right
+                  : (eq(a.x, x0) ? WallSide.left : WallSide.cutV));
+          side = used.add(cand) || cand == WallSide.cutH || cand == WallSide.cutV
+              ? cand
+              : (horizontal ? WallSide.cutH : WallSide.cutV);
+        }
+        out.add(Wall(side, a.x, a.y, b.x, b.y, index: i));
+        continue;
+      }
       if (horizontal && eq(a.y, y0)) {
         side = WallSide.top;
       } else if (horizontal && eq(a.y, y1)) {
@@ -429,7 +635,7 @@ class Room {
       } else {
         side = horizontal ? WallSide.cutH : WallSide.cutV;
       }
-      out.add(Wall(side, a.x, a.y, b.x, b.y));
+      out.add(Wall(side, a.x, a.y, b.x, b.y, index: i));
     }
     return out;
   }
@@ -444,9 +650,16 @@ class Room {
   /// Posição de uma porta/janela na parede escolhida (null se não estiver
   /// posicionada ou se a parede não existir mais).
   PlacedOpening? place(OpeningSpec o) {
-    final side = o.wall;
-    if (side == null) return null;
-    final w = wallOf(side);
+    final Wall? w;
+    final e = o.edge;
+    if (isPoly && e != null) {
+      final ws = walls;
+      w = e >= 0 && e < ws.length ? ws[e] : null;
+    } else {
+      final side = o.wall;
+      if (side == null) return null;
+      w = wallOf(side);
+    }
     if (w == null || w.length <= 0) return null;
     final width = math.min(math.max(o.width, 0.0), w.length);
     final start = math.min(math.max(o.offset, 0.0), w.length - width);
@@ -463,6 +676,23 @@ class Room {
 
   /// Retângulo onde cabe o nome do cômodo (a parte maior do "L").
   (double, double, double, double) get labelRect {
+    if (isPoly) {
+      // Caixa menor em volta do centro do desenho.
+      final pts = outline;
+      var cx = 0.0, cy = 0.0, a = 0.0;
+      for (var i = 0; i < pts.length; i++) {
+        final p = pts[i], q = pts[(i + 1) % pts.length];
+        final k = p.x * q.y - q.x * p.y;
+        a += k;
+        cx += (p.x + q.x) * k;
+        cy += (p.y + q.y) * k;
+      }
+      if (a.abs() < 1e-9) return (x, y, width, length);
+      cx /= 3 * a;
+      cy /= 3 * a;
+      final w = width * 0.6, l = length * 0.6;
+      return (cx - w / 2, cy - l / 2, w, l);
+    }
     final c = cutRect;
     if (c == null) return (x, y, width, length);
     final (cx, cy, a, b) = c;
@@ -488,6 +718,7 @@ class Room {
         'cut': cut.name,
         'cutWidth': cutWidth,
         'cutLength': cutLength,
+        'poly': poly?.map((p) => p.toJson()).toList(),
       };
 
   factory Room.fromJson(Map<String, dynamic> j) => Room(
@@ -510,6 +741,9 @@ class Room {
         cut: CutCorner.values.asNameMap()[j['cut']] ?? CutCorner.none,
         cutWidth: _d(j['cutWidth'], 1),
         cutLength: _d(j['cutLength'], 1),
+        poly: j['poly'] is List && (j['poly'] as List).length >= 3
+            ? (j['poly'] as List).map(Pt.fromJson).toList()
+            : null,
       );
 }
 
@@ -1010,6 +1244,118 @@ class ObraTask {
       );
 }
 
+/// Tipo de área de lazer.
+enum LeisureKind { piscina, gourmet, jardim }
+
+extension LeisureKindInfo on LeisureKind {
+  String get label => switch (this) {
+        LeisureKind.piscina => 'Piscina',
+        LeisureKind.gourmet => 'Churrasqueira / gourmet',
+        LeisureKind.jardim => 'Jardim e grama',
+      };
+
+  /// Medida inicial sugerida (largura × comprimento, em metros).
+  (double, double) get defaultSize => switch (this) {
+        LeisureKind.piscina => (3.0, 6.0),
+        LeisureKind.gourmet => (4.0, 3.0),
+        LeisureKind.jardim => (5.0, 4.0),
+      };
+
+  /// Cor (ARGB) na planta e no 3D.
+  int get colorValue => switch (this) {
+        LeisureKind.piscina => 0xFF3A9AD9,
+        LeisureKind.gourmet => 0xFFC9822B,
+        LeisureKind.jardim => 0xFF4E9A4B,
+      };
+}
+
+/// Área de lazer (piscina, área gourmet ou jardim) desenhada na planta,
+/// com os parâmetros dos cálculos de material. Medidas em metros.
+class LeisureArea {
+  LeisureArea({
+    required this.id,
+    required this.kind,
+    required this.name,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.length,
+    Map<String, double>? params,
+    Map<String, String>? options,
+  })  : params = params ?? {},
+        options = options ?? {};
+
+  factory LeisureArea.create(LeisureKind kind, {double x = 0, double y = 0}) {
+    final (w, l) = kind.defaultSize;
+    return LeisureArea(
+        id: newId(), kind: kind, name: kind.label, x: x, y: y, width: w, length: l);
+  }
+
+  final String id;
+  LeisureKind kind;
+  String name;
+  double x;
+  double y;
+
+  /// Largura (eixo horizontal da planta).
+  double width;
+
+  /// Comprimento (eixo vertical da planta).
+  double length;
+
+  /// Números dos cálculos (profundidade, espessura da terra...). Valores
+  /// que faltam usam o padrão de cada cálculo.
+  final Map<String, double> params;
+
+  /// Escolhas (revestimento, tipo de grama...).
+  final Map<String, String> options;
+
+  double get area => width * length;
+
+  double p(String key, double fallback) => params[key] ?? fallback;
+  String o(String key, String fallback) => options[key] ?? fallback;
+
+  bool contains(double px, double py) =>
+      px >= x && px <= x + width && py >= y && py <= y + length;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind.name,
+        'name': name,
+        'x': x,
+        'y': y,
+        'width': width,
+        'length': length,
+        'params': params,
+        'options': options,
+      };
+
+  factory LeisureArea.fromJson(Map<String, dynamic> j) {
+    final kind =
+        LeisureKind.values.asNameMap()[j['kind']] ?? LeisureKind.jardim;
+    final (w, l) = kind.defaultSize;
+    final rawP = (j['params'] as Map?) ?? const {};
+    final rawO = (j['options'] as Map?) ?? const {};
+    return LeisureArea(
+      id: j['id'] as String? ?? newId(),
+      kind: kind,
+      name: j['name'] as String? ?? kind.label,
+      x: _d(j['x']),
+      y: _d(j['y']),
+      width: _d(j['width'], w),
+      length: _d(j['length'], l),
+      params: {
+        for (final e in rawP.entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toDouble(),
+      },
+      options: {
+        for (final e in rawO.entries)
+          if (e.value != null) e.key.toString(): e.value.toString(),
+      },
+    );
+  }
+}
+
 class Project {
   Project({
     required this.id,
@@ -1025,8 +1371,10 @@ class Project {
     List<Expense>? expenses,
     List<InfraMark>? marks,
     List<ObraTask>? tasks,
+    List<LeisureArea>? leisure,
     this.builtArea,
   })  : prices = prices ?? {},
+        leisure = leisure ?? [],
         shopping = shopping ?? [],
         expenses = expenses ?? [],
         marks = marks ?? [],
@@ -1059,6 +1407,25 @@ class Project {
 
   /// Tarefas da obra, por fase.
   final List<ObraTask> tasks;
+
+  /// Áreas de lazer (piscina, gourmet, jardim).
+  final List<LeisureArea> leisure;
+
+  LeisureArea? leisureById(String? id) {
+    if (id == null) return null;
+    for (final a in leisure) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  /// Área de lazer que contém o ponto (a última desenhada ganha).
+  LeisureArea? leisureAt(double x, double y) {
+    for (final a in leisure.reversed) {
+      if (a.contains(x, y)) return a;
+    }
+    return null;
+  }
 
   /// Área construída lida da planta importada (quadro de áreas ou soma dos
   /// cômodos), em m². `null` = sem planta lida.
@@ -1198,6 +1565,7 @@ class Project {
         'expenses': expenses.map((e) => e.toJson()).toList(),
         'marks': marks.map((m) => m.toJson()).toList(),
         'tasks': tasks.map((t) => t.toJson()).toList(),
+        'leisure': leisure.map((a) => a.toJson()).toList(),
         'builtArea': builtArea,
       };
 
@@ -1229,6 +1597,7 @@ class Project {
       expenses: list('expenses').map(Expense.fromJson).toList(),
       marks: list('marks').map(InfraMark.fromJson).toList(),
       tasks: list('tasks').map(ObraTask.fromJson).toList(),
+      leisure: list('leisure').map(LeisureArea.fromJson).toList(),
       builtArea: (j['builtArea'] as num?)?.toDouble(),
     );
   }

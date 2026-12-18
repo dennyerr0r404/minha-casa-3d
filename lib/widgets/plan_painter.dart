@@ -97,6 +97,74 @@ void drawOpeningSymbol(
   }
 }
 
+/// Desenha uma área de lazer: piscina (água e borda), área gourmet
+/// (bancada) ou jardim (pontinhos de grama), com nome e área.
+void drawLeisureArea(Canvas canvas, LeisureArea a,
+    Offset Function(double x, double y) tr, double ppm,
+    {bool selected = false, bool label = true}) {
+  final color = Color(a.kind.colorValue);
+  final rect = Rect.fromPoints(tr(a.x, a.y), tr(a.x + a.width, a.y + a.length));
+  if (rect.width <= 0 || rect.height <= 0) return;
+  final fill = Paint()..color = color.withValues(alpha: 0.22);
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = selected ? 4 : 2.5
+    ..color = selected ? kGreen : color;
+  switch (a.kind) {
+    case LeisureKind.piscina:
+      final r = RRect.fromRectAndRadius(rect, Radius.circular(0.25 * ppm));
+      canvas.drawRRect(r, Paint()..color = color.withValues(alpha: 0.45));
+      // Ondinhas na água.
+      final wave = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.7);
+      for (var y = rect.top + 0.6 * ppm; y < rect.bottom - 0.3 * ppm; y += 0.8 * ppm) {
+        final path = Path()..moveTo(rect.left + 0.3 * ppm, y);
+        for (var x = rect.left + 0.3 * ppm; x < rect.right - 0.3 * ppm; x += 0.4 * ppm) {
+          path.quadraticBezierTo(x + 0.1 * ppm, y - 0.08 * ppm, x + 0.2 * ppm, y);
+          path.quadraticBezierTo(x + 0.3 * ppm, y + 0.08 * ppm, x + 0.4 * ppm, y);
+        }
+        canvas.drawPath(path, wave);
+      }
+      canvas.drawRRect(r, stroke);
+    case LeisureKind.gourmet:
+      canvas.drawRect(rect, fill);
+      final depth = (a.params['counterDepth'] ?? 0.6) * ppm;
+      final len = math.min(a.params['counterLen'] ?? 3.0, a.width) * ppm;
+      canvas.drawRect(Rect.fromLTWH(rect.left, rect.top, len, math.min(depth, rect.height)),
+          Paint()..color = color.withValues(alpha: 0.55));
+      canvas.drawRect(rect, stroke);
+    case LeisureKind.jardim:
+      canvas.drawRect(rect, fill);
+      final dot = Paint()..color = color.withValues(alpha: 0.6);
+      final step = 0.5 * ppm;
+      var row = 0;
+      for (var y = rect.top + step / 2; y < rect.bottom; y += step, row++) {
+        for (var x = rect.left + (row.isEven ? step / 2 : step); x < rect.right; x += step) {
+          canvas.drawCircle(Offset(x, y), 1.6, dot);
+        }
+      }
+      canvas.drawRect(rect, stroke);
+  }
+  if (!label) return;
+  final tp = TextPainter(
+    textAlign: TextAlign.center,
+    textDirection: TextDirection.ltr,
+    text: TextSpan(children: [
+      TextSpan(
+          text: '${a.name}\n',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
+      TextSpan(
+          text: '${fmtNum(a.width)} × ${fmtNum(a.length)} m',
+          style: TextStyle(fontSize: 11, color: kInk)),
+    ]),
+  )..layout(maxWidth: math.max(10.0, rect.width - 6));
+  if (tp.height < rect.height - 4) {
+    tp.paint(canvas, rect.center - Offset(tp.width / 2, tp.height / 2));
+  }
+}
+
 /// Desenha a grade, os cômodos (existente/futuro), portas e janelas,
 /// o raio-X das instalações e os marcadores de foto.
 class PlanPainter extends CustomPainter {
@@ -113,7 +181,14 @@ class PlanPainter extends CustomPainter {
     this.selectedRoomId,
     this.drawGrid = true,
     this.drawContent = true,
+    this.leisure = const [],
+    this.selectedLeisureId,
   });
+
+  /// Áreas de lazer (piscina, gourmet, jardim), desenhadas embaixo dos
+  /// cômodos.
+  final List<LeisureArea> leisure;
+  final String? selectedLeisureId;
 
   final List<Room> rooms;
   final List<PhotoPin> pins;
@@ -145,6 +220,9 @@ class PlanPainter extends CustomPainter {
       _scaleBar(canvas);
     }
     if (!drawContent) return;
+    for (final a in leisure) {
+      drawLeisureArea(canvas, a, _tr, kPpm, selected: a.id == selectedLeisureId);
+    }
     final visible = rooms.where(_visible).toList();
     for (final r in visible) {
       _room(canvas, r);
@@ -217,6 +295,20 @@ class PlanPainter extends CustomPainter {
     } else {
       canvas.drawPath(path, stroke);
     }
+    // Formato livre selecionado: bolinhas nos cantos para arrastar.
+    if (selected && r.isPoly) {
+      for (final p in r.outline) {
+        final c = _tr(p.x, p.y);
+        canvas.drawCircle(c, 7, Paint()..color = kCard);
+        canvas.drawCircle(
+            c,
+            7,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.5
+              ..color = kGreen);
+      }
+    }
   }
 
   void _label(Canvas canvas, Room r) {
@@ -233,7 +325,9 @@ class PlanPainter extends CustomPainter {
             style: TextStyle(
                 fontSize: 13, fontWeight: FontWeight.w700, color: color)),
         TextSpan(
-            text: '${fmtNum(r.width)} × ${fmtNum(r.length)} m\n',
+            text: r.isPoly
+                ? 'formato livre\n'
+                : '${fmtNum(r.width)} × ${fmtNum(r.length)} m\n',
             style: TextStyle(fontSize: 11, color: color)),
         TextSpan(
             text: '${fmtNum(r.area, 1)} m²',

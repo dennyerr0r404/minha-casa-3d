@@ -43,6 +43,20 @@ const _pages = [
         'como base para as próximas reformas.',
   ),
   _GuidePage(
+    Icons.view_in_ar,
+    'Meça com a câmera',
+    'Em Medir, "Escanear com a câmera (RA)": mire nos cantos do chão e o '
+        'app cria o cômodo, com o pé-direito. Também dá para tocar nos '
+        'cantos de uma foto 360°. Paredes tortas viram formato livre.',
+  ),
+  _GuidePage(
+    Icons.pool,
+    'Área de lazer',
+    'No atalho Lazer, desenhe a piscina, a churrasqueira ou o jardim: o app '
+        'calcula volume, revestimento, telhas, grama e terra, e manda para a '
+        'lista de compras.',
+  ),
+  _GuidePage(
     Icons.checklist,
     'Tarefas e painel da obra',
     'Cadastre as tarefas de cada fase (fundação ao acabamento). A tela '

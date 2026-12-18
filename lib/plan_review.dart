@@ -75,7 +75,19 @@ class ReviewRoom {
   bool get hasSides => width != null && length != null;
 
   /// Área medida no desenho, pela escala.
-  double? imageArea(double mpp) => rect?.areaM2(mpp);
+  double? imageArea(double mpp) {
+    final a = rect?.areaM2(mpp);
+    return a == null ? null : a * shapeFraction;
+  }
+
+  /// Parte da caixa do contorno que é piso (1 = retângulo; menos no
+  /// formato livre, com parede inclinada).
+  double get shapeFraction {
+    final p = shape?.poly;
+    if (p == null || p.length < 3) return 1;
+    final f = polygonSignedArea(p).abs();
+    return f > 0.05 && f <= 1 ? f : 1;
+  }
 
   /// Área do cômodo: lados × lados; sem lados, a área escrita; sem nada
   /// escrito, a medida no desenho.
@@ -99,7 +111,7 @@ class ReviewRoom {
     final s = statedArea;
     if (s != null && s > 0) {
       if (r != null && r.width > 0 && r.height > 0) {
-        final k = math.sqrt(s / (r.width * r.height * mpp * mpp));
+        final k = math.sqrt(s / (r.width * r.height * mpp * mpp * shapeFraction));
         return (r.width * mpp * k, r.height * mpp * k);
       }
       final q = math.sqrt(s);
@@ -177,7 +189,9 @@ class ReviewRoom {
         }
       }
       for (final o in sh.openings) {
-        final horizontal = o.side == WallSide.top || o.side == WallSide.bottom;
+        final horizontal = o.side == WallSide.top ||
+            o.side == WallSide.bottom ||
+            o.side == WallSide.cutH;
         final f = horizontal ? fx : fy;
         final kind = o.kind;
         final (_, defH) = kind.defaultSize;
@@ -191,7 +205,7 @@ class ReviewRoom {
         ));
       }
     }
-    return Room(
+    final room = Room(
       id: id,
       name: name.trim().isEmpty ? 'Cômodo' : name.trim(),
       x: _cm(math.max(0, x)),
@@ -205,6 +219,30 @@ class ReviewRoom {
       cutLength: cutL,
       openings: openings,
     );
+    final poly = sh?.poly;
+    if (poly != null && poly.length >= 3 && r != null) {
+      // Formato livre: os cantos são relativos à caixa, então acompanham
+      // os lados escritos. Portas e janelas medidas a partir do canto da
+      // caixa passam a contar do começo da parede.
+      room.poly = List.of(poly);
+      room.cut = CutCorner.none;
+      for (final o in room.openings) {
+        final side = o.wall;
+        final wl = side == null ? null : room.wallOf(side);
+        if (wl == null || wl.slanted) {
+          o.wall = null;
+          continue;
+        }
+        final shift = wl.horizontal ? wl.sx - room.x : wl.sy - room.y;
+        o.offset = _cm(o.offset - shift);
+        if (o.offset < -0.05 || o.offset + o.width > wl.length + 0.05) {
+          o.wall = null;
+        } else {
+          o.offset = math.max(0, o.offset);
+        }
+      }
+    }
+    return room;
   }
 }
 
@@ -256,6 +294,46 @@ double? scaleFromAreas(List<(double?, PxRect?)> rooms, {int minRooms = 3}) =>
     scaleFromAreasCount(rooms, minRooms: minRooms).$1;
 
 
+/// Cantos (pixels da imagem) relativos ao contorno [rc], de 0 a 1, já
+/// esticados para ocupar a caixa toda (como os cômodos de formato livre).
+List<Pt>? normalizeToRect(List<(double, double)> pg, PxRect rc) {
+  if (rc.width <= 0 || rc.height <= 0 || pg.length < 3) return null;
+  final n = normalizePolygon([
+    for (final (x, y) in pg)
+      Pt(((x - rc.left) / rc.width).clamp(0.0, 1.0),
+          ((y - rc.top) / rc.height).clamp(0.0, 1.0)),
+  ]);
+  return n?.poly;
+}
+
+/// Trecho (x0, y0, x1, y1), em pixels da imagem, de uma porta ou janela
+/// lida no contorno [rc] — inclusive nas paredes do recorte do L.
+(double, double, double, double) openingSegmentPx(
+    PxRect rc, RoomShape sh, FoundOpening o, double mpp) {
+  final a = o.offset / mpp, b = (o.offset + o.width) / mpp;
+  final cw = sh.cutWidth / mpp, cl = sh.cutLength / mpp;
+  final top = sh.cut == CutCorner.topLeft || sh.cut == CutCorner.topRight;
+  final left = sh.cut == CutCorner.topLeft || sh.cut == CutCorner.bottomLeft;
+  switch (o.side) {
+    case WallSide.top:
+      return (rc.left + a, rc.top, rc.left + b, rc.top);
+    case WallSide.bottom:
+      return (rc.left + a, rc.bottom, rc.left + b, rc.bottom);
+    case WallSide.left:
+      return (rc.left, rc.top + a, rc.left, rc.top + b);
+    case WallSide.cutH:
+      final y = top ? rc.top + cl : rc.bottom - cl;
+      final x = left ? rc.left : rc.right - cw;
+      return (x + a, y, x + b, y);
+    case WallSide.cutV:
+      final x = left ? rc.left + cw : rc.right - cw;
+      final y = top ? rc.top : rc.bottom - cl;
+      return (x, y + a, x, y + b);
+    default:
+      return (rc.right, rc.top + a, rc.right, rc.top + b);
+  }
+}
+
 /// A mesma porta (ou janela) aparece nos dois cômodos que ela liga: fica
 /// uma só, a do cômodo onde ela foi lida como porta (com a folha
 /// desenhada). Posições comparadas na imagem, com folga de 30 cm.
@@ -268,14 +346,8 @@ void dedupeOpenings(List<ReviewRoom> rooms, double mpp) {
     final rc = r.rect, sh = r.shape;
     if (rc == null || sh == null) continue;
     for (final o in sh.openings) {
-      final mid = (o.offset + o.width / 2) / mpp;
-      final (cx, cy, h) = switch (o.side) {
-        WallSide.top => (rc.left + mid, rc.top, true),
-        WallSide.bottom => (rc.left + mid, rc.bottom, true),
-        WallSide.left => (rc.left, rc.top + mid, false),
-        _ => (rc.right, rc.top + mid, false),
-      };
-      all.add((r, o, cx, cy, h));
+      final (ax, ay, bx, by) = openingSegmentPx(rc, sh, o, mpp);
+      all.add((r, o, (ax + bx) / 2, (ay + by) / 2, ay == by));
     }
   }
   final drop = <FoundOpening>{};
@@ -304,6 +376,7 @@ void dedupeOpenings(List<ReviewRoom> rooms, double mpp) {
       cutWidth: sh.cutWidth,
       cutLength: sh.cutLength,
       openings: [for (final o in sh.openings) if (!drop.contains(o)) o],
+      poly: sh.poly,
     );
   }
 }

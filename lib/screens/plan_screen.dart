@@ -15,6 +15,7 @@ import '../widgets/infra_sheet.dart';
 import '../widgets/photo_flow.dart';
 import '../widgets/plan_painter.dart';
 import 'house_3d_screen.dart';
+import 'leisure_screen.dart';
 import 'plan_measure_screen.dart';
 import 'photo_detail_screen.dart';
 import 'room_screen.dart';
@@ -49,6 +50,13 @@ class _PlanScreenState extends State<PlanScreen> {
   // Modo mover: cômodo escolhido, lados arrastados (redimensionar) e guias.
   String? _selRoomId;
   Edges _dragEdges = const Edges();
+
+  /// Canto do cômodo de formato livre sendo arrastado.
+  int? _dragCorner;
+
+  /// Área de lazer selecionada / sendo arrastada no modo mover.
+  String? _selLeisureId;
+  String? _dragLeisureId;
   Box? _dragStartBox;
   Offset _dragStartM = Offset.zero;
   Guides _guides = Guides(const [], const []);
@@ -115,7 +123,11 @@ class _PlanScreenState extends State<PlanScreen> {
     }
     if (_roomDrawMode) return;
     if (_moveMode) {
-      setState(() => _selRoomId = _visibleRoomAt(p, _toMeters(local))?.id);
+      final m = _toMeters(local);
+      setState(() {
+        _selRoomId = _visibleRoomAt(p, m)?.id;
+        _selLeisureId = _selRoomId == null ? p.leisureAt(m.dx, m.dy)?.id : null;
+      });
       return;
     }
     if (_showPins) {
@@ -154,6 +166,14 @@ class _PlanScreenState extends State<PlanScreen> {
           context,
           MaterialPageRoute<void>(
               builder: (_) => RoomScreen(roomId: room.id)));
+      return;
+    }
+    final area = p.leisureAt(m.dx, m.dy);
+    if (area != null) {
+      Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+              builder: (_) => LeisureDetailScreen(areaId: area.id)));
     }
   }
 
@@ -256,6 +276,20 @@ class _PlanScreenState extends State<PlanScreen> {
       for (final r in p.rooms.reversed)
         if (_visible(r) && r.id != sel?.id) r,
     ];
+    // Formato livre selecionado: arrastar um canto.
+    if (sel != null && sel.isPoly && _visible(sel)) {
+      final pts = sel.outline;
+      for (var i = 0; i < pts.length; i++) {
+        if (Offset(pts[i].x - m.dx, pts[i].y - m.dy).distance <= tol * 1.3) {
+          setState(() {
+            _dragRoomId = sel.id;
+            _dragCorner = i;
+            _dragStartBox = _boxOf(sel);
+          });
+          return;
+        }
+      }
+    }
     Room? hit;
     var edges = const Edges();
     for (final r in order) {
@@ -270,9 +304,21 @@ class _PlanScreenState extends State<PlanScreen> {
         break;
       }
     }
-    if (hit == null) return;
+    if (hit == null) {
+      final area = p.leisureAt(m.dx, m.dy);
+      if (area == null) return;
+      setState(() {
+        _dragLeisureId = area.id;
+        _selLeisureId = area.id;
+        _selRoomId = null;
+        _dragGrab = m - Offset(area.x, area.y);
+        _guides = Guides.of([for (final r in p.rooms) if (_visible(r)) r]);
+      });
+      return;
+    }
     final room = hit;
     setState(() {
+      _selLeisureId = null;
       _dragRoomId = room.id;
       _selRoomId = room.id;
       _dragEdges = edges;
@@ -290,10 +336,32 @@ class _PlanScreenState extends State<PlanScreen> {
 
   void _dragUpdate(Offset local) {
     final p = StoreScope.read(context).current;
+    final area = p.leisureById(_dragLeisureId);
+    if (area != null) {
+      final raw = _toMeters(local) - _dragGrab;
+      final (nx, ny) = snapMove(Box(area.x, area.y, area.width, area.length),
+          raw.dx, raw.dy, _guides,
+          world: kWorldMeters);
+      if (nx == area.x && ny == area.y) return;
+      setState(() {
+        area.x = nx;
+        area.y = ny;
+      });
+      return;
+    }
     final room = p.roomById(_dragRoomId);
     final start = _dragStartBox;
     if (room == null || start == null) return;
     final m = _toMeters(local);
+    final corner = _dragCorner;
+    if (corner != null) {
+      final to = Pt(math.min(math.max(gridSnap(m.dx), 0.0), kWorldMeters),
+          math.min(math.max(gridSnap(m.dy), 0.0), kWorldMeters));
+      final cur = room.outline;
+      if (corner < cur.length && cur[corner].distanceTo(to) < 1e-9) return;
+      setState(() => room.moveCorner(corner, to));
+      return;
+    }
     if (_dragEdges.any) {
       final b = resizeBox(start, _dragEdges, m.dx - _dragStartM.dx,
           m.dy - _dragStartM.dy, _guides,
@@ -338,9 +406,13 @@ class _PlanScreenState extends State<PlanScreen> {
   }
 
   void _dragEnd() {
-    if (_dragRoomId != null) StoreScope.read(context).changed();
+    if (_dragRoomId != null || _dragLeisureId != null) {
+      StoreScope.read(context).changed();
+    }
     setState(() {
+      _dragLeisureId = null;
       _dragRoomId = null;
+      _dragCorner = null;
       _dragEdges = const Edges();
       _dragStartBox = null;
     });
@@ -465,6 +537,7 @@ class _PlanScreenState extends State<PlanScreen> {
         marks: p.marks,
         showInfra: _showInfra,
         drawGrid: false,
+        leisure: p.leisure,
       ).paint(c, const Size(kWorldMeters * kPpm, kWorldMeters * kPpm));
       c.restore();
 
@@ -683,6 +756,9 @@ class _PlanScreenState extends State<PlanScreen> {
                 draftColor: Color(_drawKind.colorValue),
                 selectedRoomId: _dragRoomId ?? (_moveMode ? _selRoomId : null),
                 drawGrid: false,
+                leisure: p.leisure,
+                selectedLeisureId:
+                    _dragLeisureId ?? (_moveMode ? _selLeisureId : null),
               ),
             ),
           ),

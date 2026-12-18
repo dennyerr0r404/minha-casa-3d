@@ -449,8 +449,9 @@ class _OpeningCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = opening;
     final walls = room.walls;
-    final wall = o.wall == null ? null : room.wallOf(o.wall!);
     final placed = room.place(o);
+    final wall = o.wall == null ? null : (placed?.wall ?? room.wallOf(o.wall!));
+    String keyOf(Wall w) => room.isPoly ? 'e${w.index}' : w.side.name;
     final isDoor = o.kind == OpeningKind.porta;
 
     return Padding(
@@ -535,7 +536,7 @@ class _OpeningCard extends StatelessWidget {
               padding: const EdgeInsets.only(right: 6),
               child: DropdownButtonFormField<String>(
                 key: ValueKey('${o.id}-wall-${walls.length}'),
-                initialValue: wall?.side.name ?? '',
+                initialValue: wall == null ? '' : keyOf(wall),
                 isExpanded: true,
                 decoration: const InputDecoration(
                     labelText: 'Mostrar na planta e no 3D'),
@@ -544,17 +545,29 @@ class _OpeningCard extends StatelessWidget {
                       value: '', child: Text('Não desenhar (só descontar)')),
                   for (final w in walls)
                     DropdownMenuItem(
-                      value: w.side.name,
-                      child: Text('${w.side.label} (${fmtNum(w.length)} m)'),
+                      value: keyOf(w),
+                      child: Text(room.isPoly
+                          ? 'Parede ${w.index + 1}: ${w.side.label.replaceFirst('Parede ', '')} (${fmtNum(w.length)} m)'
+                          : '${w.side.label} (${fmtNum(w.length)} m)'),
                     ),
                 ],
                 onChanged: (v) {
                   if (v == null || v.isEmpty) {
                     o.wall = null;
+                    o.edge = null;
                   } else {
-                    o.wall = WallSide.values.byName(v);
+                    Wall? w;
+                    if (v.startsWith('e')) {
+                      final i = int.parse(v.substring(1));
+                      w = walls[i];
+                      o.edge = i;
+                      o.wall = w.side;
+                    } else {
+                      o.wall = WallSide.values.byName(v);
+                      o.edge = null;
+                      w = room.wallOf(o.wall!);
+                    }
                     o.quantity = 1;
-                    final w = room.wallOf(o.wall!);
                     if (w != null) {
                       o.offset = ((w.length - o.width) / 2)
                           .clamp(0.0, double.infinity)

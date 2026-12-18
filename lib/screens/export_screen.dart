@@ -6,10 +6,12 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../backup.dart';
+import '../dxf_export.dart';
 import '../format.dart';
 import '../models.dart';
 import '../pdf_export.dart';
 import '../store.dart';
+import '../text_report.dart';
 import '../ui.dart';
 import 'shopping_screen.dart';
 
@@ -80,6 +82,28 @@ class _ExportScreenState extends State<ExportScreen> {
       if (mounted) showMessage(context, 'Não foi possível gerar o PDF: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _shareDxf(Project p) async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/${AppStore.safeFileName(p.name)}-planta.dxf');
+      await f.writeAsBytes(buildProjectDxf(p), flush: true);
+      await Share.shareXFiles([XFile(f.path, mimeType: 'application/dxf')],
+          subject: 'Planta em DXF - ${p.name}');
+    } catch (e) {
+      if (mounted) showMessage(context, 'Não foi possível gerar o DXF: $e');
+    }
+  }
+
+  Future<void> _shareText(Project p) async {
+    try {
+      await Share.share(
+          budgetText(p, budgetRooms: _rooms(p), budgetLabel: _scopeLabel(p)),
+          subject: 'Orçamento - ${p.name}');
+    } catch (e) {
+      if (mounted) showMessage(context, 'Não foi possível compartilhar: $e');
     }
   }
 
@@ -384,13 +408,26 @@ class _ExportScreenState extends State<ExportScreen> {
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
+            onPressed: () => _shareText(p),
+            icon: const Icon(Icons.chat_outlined),
+            label: const Text('Orçamento em texto (WhatsApp)'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _shareDxf(p),
+            icon: const Icon(Icons.architecture),
+            label: const Text('Planta em DXF (AutoCAD, LibreCAD)'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
             onPressed: () => _shareBackup(store),
             icon: const Icon(Icons.data_object),
             label: const Text('Só os dados, sem fotos (JSON)'),
           ),
           const SizedBox(height: 8),
           Text(
-            'DXF (AutoCAD) e IFC (BIM) ficam para uma próxima versão.',
+            'O DXF sai em metros, com camadas separadas para paredes, '
+            'portas, janelas, lazer e textos.',
             style: TextStyle(fontSize: 12, color: kMuted),
           ),
           const SectionTitle('Backup e restauração'),

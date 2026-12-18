@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -68,6 +69,9 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
   EditorMode _mode = EditorMode.mover;
   final _list = ScrollController();
 
+  /// Cantos tocados no modo "Cantos" (pixels da imagem).
+  final _polyDraft = ValueNotifier<List<Offset>>(const []);
+
   bool get _manual => (widget.reading?.rooms ?? const []).isEmpty;
 
   @override
@@ -78,6 +82,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
 
   @override
   void dispose() {
+    _polyDraft.dispose();
     _list.dispose();
     super.dispose();
   }
@@ -159,6 +164,65 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     });
     showMessage(context,
         '${room.name}: ${fmtNum(room.area(_mpp) ?? 0, 1)} m². Arraste os cantos no modo Ajustar para acertar.');
+  }
+
+  /// Fecha o desenho por cantos: vira cômodo de formato livre. Se o
+  /// cômodo selecionado ainda não tem contorno (ex.: varanda lida só pelo
+  /// nome), o desenho vai para ele.
+  Future<void> _closePolygon() async {
+    final pts = _polyDraft.value;
+    if (pts.length < 3) {
+      showMessage(context, 'Toque em pelo menos 3 cantos.');
+      return;
+    }
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity;
+    for (final q in pts) {
+      minX = math.min(minX, q.dx);
+      minY = math.min(minY, q.dy);
+      maxX = math.max(maxX, q.dx);
+      maxY = math.max(maxY, q.dy);
+    }
+    final rect = PxRect(minX, minY, maxX, maxY);
+    final norm = normalizeToRect([for (final q in pts) (q.dx, q.dy)], rect);
+    if (norm == null || rect.width * _mpp < 0.3 || rect.height * _mpp < 0.3) {
+      showMessage(context, 'Os cantos não formam um cômodo. Tente de novo.');
+      return;
+    }
+    // Se ficou retângulo (4 cantos alinhados), não precisa de formato livre.
+    final isRect = norm.length == 4 &&
+        norm.every((q) =>
+            (q.x < 0.02 || q.x > 0.98) && (q.y < 0.02 || q.y > 0.98));
+    final shape = RoomShape(poly: isRect ? null : norm);
+    final sel = _selected;
+    final rooms = _rooms!;
+    if (sel != null && sel < rooms.length && rooms[sel].rect == null) {
+      final r = rooms[sel];
+      setState(() {
+        r.rect = rect;
+        r.shape = shape;
+        r.on = true;
+      });
+      _polyDraft.value = const [];
+      showMessage(context,
+          '${r.name}: contorno desenhado (${fmtNum(r.imageArea(_mpp) ?? 0, 1)} m²).');
+      return;
+    }
+    final n = rooms.length + 1;
+    final name = await _askName('Cômodo $n');
+    if (name == null || !mounted) return;
+    final room = ReviewRoom(
+        name: name.trim().isEmpty ? 'Cômodo $n' : name.trim(),
+        rect: rect,
+        drawn: true)
+      ..shape = shape;
+    setState(() {
+      rooms.add(room);
+      _selected = rooms.length - 1;
+    });
+    _polyDraft.value = const [];
+    showMessage(context,
+        '${room.name}: ${fmtNum(room.imageArea(_mpp) ?? 0, 1)} m².');
   }
 
   Future<String?> _askName(String initial) {
@@ -400,9 +464,35 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
               onRectChanged: _rectChanged,
               onDrawn: _drawn,
               fill: _fill,
+              polyDraft: _polyDraft,
             ),
           ),
         ),
+        // Modo cantos: desfazer e fechar o desenho.
+        if (_mode == EditorMode.cantos)
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 56,
+            child: ValueListenableBuilder<List<Offset>>(
+              valueListenable: _polyDraft,
+              builder: (context, pts, _) => Row(children: [
+                FilledButton.tonalIcon(
+                  onPressed: pts.isEmpty
+                      ? null
+                      : () => _polyDraft.value = pts.sublist(0, pts.length - 1),
+                  icon: const Icon(Icons.undo),
+                  label: const Text('Desfazer'),
+                ),
+                const Spacer(),
+                FilledButton.icon(
+                  onPressed: pts.length < 3 ? null : _closePolygon,
+                  icon: const Icon(Icons.check),
+                  label: Text('Fechar (${pts.length} cantos)'),
+                ),
+              ]),
+            ),
+          ),
         // Transparência: só contornos <-> planta gerada por cima.
         Positioned(
           left: 8,
@@ -439,7 +529,9 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
               borderRadius: BorderRadius.circular(24),
               child: Padding(
                 padding: const EdgeInsets.all(4),
-                child: SegmentedButton<EditorMode>(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SegmentedButton<EditorMode>(
                   showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(
@@ -454,9 +546,17 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                         value: EditorMode.desenhar,
                         icon: Icon(Icons.crop_square),
                         label: Text('Desenhar')),
+                    ButtonSegment(
+                        value: EditorMode.cantos,
+                        icon: Icon(Icons.polyline_outlined),
+                        label: Text('Cantos')),
                   ],
                   selected: {_mode},
-                  onSelectionChanged: (s) => setState(() => _mode = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _mode = s.first;
+                    _polyDraft.value = const [];
+                  }),
+                ),
                 ),
               ),
             ),
@@ -478,6 +578,10 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
               'ou arraste o meio para mover. A área muda na hora.',
         EditorMode.desenhar =>
           'Arraste de um canto ao outro do cômodo para criá-lo.',
+        EditorMode.cantos =>
+          'Toque nos cantos do cômodo, um depois do outro (serve para parede '
+              'inclinada, L e área externa). Com um cômodo sem contorno '
+              'selecionado, o desenho vai para ele.',
       };
 
   Widget _listView(List<ReviewRoom> rooms) {
@@ -622,6 +726,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     final wins = sh.openings.length - doors;
     final parts = [
       if (sh.cut != CutCorner.none) 'formato em L',
+      if (sh.poly != null) 'parede inclinada (formato livre)',
       if (doors > 0) doors == 1 ? '1 porta' : '$doors portas',
       if (wins > 0) wins == 1 ? '1 janela' : '$wins janelas',
     ];
@@ -682,7 +787,11 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
       if (r.sidesGuessed)
         'A planta só traz a área: os lados são estimados.',
       if (r.rect == null && !r.drawn && r.usable)
-        'Sem contorno no desenho: fica centrado no nome.',
+        'Sem contorno no desenho: fica centrado no nome. Para acertar, '
+            'selecione e desenhe no modo Cantos.',
+      if (r.rect == null && !r.usable)
+        'Sem medida e sem contorno (área externa?): selecione e toque nos '
+            'cantos no modo Cantos.',
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),

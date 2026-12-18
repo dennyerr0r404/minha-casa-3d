@@ -117,14 +117,17 @@ MaterialResult calculateMaterials({
   required CalcSettings settings,
   double cutWidth = 0,
   double cutLength = 0,
+  double? floorArea,
+  double? perimeterLength,
 }) {
   final w = math.max(0.0, width);
   final l = math.max(0.0, length);
   final h = math.max(0.0, ceiling);
 
   final cut = clampD(cutWidth, 0, w) * clampD(cutLength, 0, l);
-  final floor = w * l - cut;
-  final perimeter = 2 * (w + l);
+  // Formato livre: área e perímetro vêm do desenho do cômodo.
+  final floor = floorArea ?? w * l - cut;
+  final perimeter = perimeterLength ?? 2 * (w + l);
   final gross = perimeter * h;
 
   var openingsArea = 0.0;
@@ -180,6 +183,8 @@ MaterialResult calculateForRoom(Room r) => calculateMaterials(
       settings: r.calc,
       cutWidth: r.cw,
       cutLength: r.cl,
+      floorArea: r.isPoly ? r.area : null,
+      perimeterLength: r.isPoly ? r.perimeter : null,
     );
 
 /// Materiais que a calculadora sabe enviar para a lista de compras.

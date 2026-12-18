@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../format.dart';
 import '../store.dart';
 import '../ui.dart';
+import 'pano_screen.dart';
 import '../widgets/photo_flow.dart';
 
 /// Foto em tela cheia (com zoom), fase, observação e marcação 360°.
@@ -120,14 +121,23 @@ class _PhotoDetailScreenState extends State<PhotoDetailScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Foto 360°'),
                   subtitle: const Text(
-                      'Marque se veio de uma câmera 360°. O visualizador 360° '
-                      'interativo chega numa próxima versão.'),
+                      'Marque se veio de uma câmera 360° (foto 2:1). Aí dá '
+                      'para olhar em volta e medir o cômodo pela foto.'),
                   value: photo.is360,
                   onChanged: (v) {
                     photo.is360 = v;
                     store.changed();
                   },
                 ),
+                if (photo.is360)
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                            builder: (_) => PanoViewerScreen(photoId: photo.id))),
+                    icon: const Icon(Icons.panorama_photosphere),
+                    label: const Text('Abrir em 360° e medir'),
+                  ),
               ],
             ),
           ),

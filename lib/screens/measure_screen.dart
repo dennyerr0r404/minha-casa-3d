@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../ui.dart';
+import 'ar_measure_screen.dart';
 import 'import_plan_screen.dart';
 import 'measure_photo_screen.dart';
+import 'pano_screen.dart';
 import 'plan_measure_screen.dart';
 
 enum _Status { pronto, parcial, proxima }
@@ -66,13 +68,20 @@ class MeasureScreen extends StatelessWidget {
             onTap: () => push(const PlanMeasureScreen()),
           ),
           _ModeCard(
+            icon: Icons.view_in_ar,
+            title: 'Escanear com a câmera (RA)',
+            subtitle: 'Mire nos cantos do chão e o app cria o cômodo, com '
+                'pé-direito. Usa o ARCore do Google (celulares compatíveis).',
+            status: _Status.pronto,
+            onTap: () => push(const ArMeasureScreen()),
+          ),
+          _ModeCard(
             icon: Icons.panorama_photosphere,
             title: 'Foto 360°',
-            subtitle:
-                'Já dá para anexar fotos 360° no diário da obra. O visualizador '
-                'interativo e a planta gerada pelo 360° vêm depois.',
-            status: _Status.parcial,
-            onTap: () => onGoTab(3),
+            subtitle: 'Olhe em volta na foto 360° e toque nos cantos do chão '
+                'para criar o cômodo.',
+            status: _Status.pronto,
+            onTap: () => push(const PanoListScreen()),
           ),
           _ModeCard(
             icon: Icons.bluetooth,
@@ -84,17 +93,6 @@ class MeasureScreen extends StatelessWidget {
                 'A conexão com trenas laser Bluetooth (como Bosch e Leica) '
                 'depende do protocolo de cada fabricante. Está prevista para a '
                 'etapa 4. Enquanto isso, meça com a trena e digite a medida.'),
-          ),
-          _ModeCard(
-            icon: Icons.view_in_ar,
-            title: 'Escanear com a câmera (RA)',
-            subtitle:
-                'Marque os cantos do cômodo com a câmera. Usa ARCore no Android.',
-            status: _Status.proxima,
-            onTap: () => _soon(context,
-                'O escaneamento por realidade aumentada usa o ARCore do Google '
-                'e precisa de um celular compatível. Está previsto para uma '
-                'próxima etapa.'),
           ),
         ],
       ),

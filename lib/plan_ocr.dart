@@ -353,12 +353,14 @@ typedef RoomRects = ({
 RoomRects _rects(_RectJob j) {
   final w2w = List<PxRect?>.filled(j.seeds.length, null);
   final cuts = List<RoomCut?>.filled(j.seeds.length, null);
+  final polys = List<List<(double, double)>?>.filled(j.seeds.length, null);
   final rects = findRoomRects(j.gray, j.lines, j.seeds,
       metersPerPixel: j.mpp,
       imageScale: j.scale,
       expectedAreas: j.expected,
       wallToWall: w2w,
-      cuts: cuts);
+      cuts: cuts,
+      polys: polys);
   // Paredes de cada cômodo: recorte em L, portas e janelas.
   final shapes = <RoomShape?>[
     for (var i = 0; i < rects.length; i++)
@@ -375,6 +377,14 @@ RoomRects _rects(_RectJob j) {
               }
             })(),
   ];
+  // Parede inclinada: cantos relativos ao contorno (0 a 1).
+  for (var i = 0; i < rects.length; i++) {
+    final rc = rects[i], pg = polys[i];
+    if (rc == null || pg == null) continue;
+    final norm = normalizeToRect(pg, rc);
+    if (norm == null) continue;
+    shapes[i] = (shapes[i] ?? const RoomShape()).withPoly(norm);
+  }
   return (
     shapes: shapes,
     rects: rects,

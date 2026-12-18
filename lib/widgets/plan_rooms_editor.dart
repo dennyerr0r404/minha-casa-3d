@@ -18,6 +18,10 @@ enum EditorMode {
 
   /// Arrastar de um canto ao outro para criar um cômodo.
   desenhar,
+
+  /// Tocar nos cantos, um a um, para criar um cômodo de qualquer formato
+  /// (parede inclinada, L, área externa).
+  cantos,
 }
 
 /// Cores para destacar os cômodos (boas no papel branco).
@@ -52,7 +56,12 @@ class PlanRoomsEditor extends StatefulWidget {
     required this.onRectChanged,
     required this.onDrawn,
     this.fill = 0.18,
+    this.polyDraft,
   });
+
+  /// Cantos tocados no modo [EditorMode.cantos] (pixels da imagem). Quem
+  /// usa o editor fecha ou desfaz pelos botões dele.
+  final ValueNotifier<List<Offset>>? polyDraft;
 
   final File file;
   final Size imageSize;
@@ -92,6 +101,18 @@ class _PlanRoomsEditorState extends State<PlanRoomsEditor> {
   void initState() {
     super.initState();
     _tc.addListener(_onZoom);
+    widget.polyDraft?.addListener(_onDraft);
+  }
+
+  void _onDraft() => setState(() {});
+
+  @override
+  void didUpdateWidget(covariant PlanRoomsEditor old) {
+    super.didUpdateWidget(old);
+    if (old.polyDraft != widget.polyDraft) {
+      old.polyDraft?.removeListener(_onDraft);
+      widget.polyDraft?.addListener(_onDraft);
+    }
   }
 
   void _onZoom() {
@@ -101,6 +122,7 @@ class _PlanRoomsEditorState extends State<PlanRoomsEditor> {
 
   @override
   void dispose() {
+    widget.polyDraft?.removeListener(_onDraft);
     _tc.removeListener(_onZoom);
     _tc.dispose();
     super.dispose();
@@ -232,7 +254,8 @@ class _PlanRoomsEditorState extends State<PlanRoomsEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final editing = widget.mode != EditorMode.mover;
+    final editing = widget.mode == EditorMode.ajustar ||
+        widget.mode == EditorMode.desenhar;
     return InteractiveViewer(
       transformationController: _tc,
       minScale: 1,
@@ -253,6 +276,11 @@ class _PlanRoomsEditorState extends State<PlanRoomsEditor> {
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) {
             final p = toImg(d.localPosition);
+            final draft = widget.polyDraft;
+            if (widget.mode == EditorMode.cantos && draft != null) {
+              draft.value = [...draft.value, _clampImg(p)];
+              return;
+            }
             widget.onSelect(_roomAt(p));
           },
           onPanStart: editing
@@ -284,6 +312,9 @@ class _PlanRoomsEditorState extends State<PlanRoomsEditor> {
                       ? null
                       : PxRect.fromPoints(_drawStart!.dx, _drawStart!.dy,
                           _drawEnd!.dx, _drawEnd!.dy),
+                  draft: widget.mode == EditorMode.cantos
+                      ? (widget.polyDraft?.value ?? const [])
+                      : const [],
                 ),
               ),
             ),
@@ -305,9 +336,13 @@ class _RoomsPainter extends CustomPainter {
     required this.showHandles,
     required this.drawing,
     required this.fill,
+    this.draft = const [],
   });
 
   final double fill;
+
+  /// Cantos sendo tocados (pixels da imagem).
+  final List<Offset> draft;
 
   final List<ReviewRoom> rooms;
   final int? selected;
@@ -385,11 +420,22 @@ class _RoomsPainter extends CustomPainter {
         cutRect = Rect.fromLTWH(right ? s.right - cw : s.left,
             bottom ? s.bottom - cl : s.top, cw, cl);
       }
-      final shapePath = Path()..addRect(s);
-      final outline = cutRect == null
-          ? shapePath
-          : Path.combine(
-              PathOperation.difference, shapePath, Path()..addRect(cutRect));
+      final poly = sh?.poly;
+      final Path outline;
+      if (poly != null && poly.length >= 3) {
+        // Formato livre (parede inclinada).
+        outline = Path()
+          ..addPolygon([
+            for (final q in poly)
+              Offset(s.left + q.x * s.width, s.top + q.y * s.height)
+          ], true);
+      } else {
+        final shapePath = Path()..addRect(s);
+        outline = cutRect == null
+            ? shapePath
+            : Path.combine(
+                PathOperation.difference, shapePath, Path()..addRect(cutRect));
+      }
       canvas.drawPath(outline, Paint()..color = color.withValues(alpha: a));
       canvas.drawPath(
           outline,
@@ -400,14 +446,11 @@ class _RoomsPainter extends CustomPainter {
       // Portas (verde) e janelas (azul) nas paredes.
       if (sh != null && mpp > 0) {
         for (final o in sh.openings) {
-          final a0 = o.offset / mpp * scale, a1 = (o.offset + o.width) / mpp * scale;
-          final (p0, p1) = switch (o.side) {
-            WallSide.top => (Offset(s.left + a0, s.top), Offset(s.left + a1, s.top)),
-            WallSide.bottom =>
-              (Offset(s.left + a0, s.bottom), Offset(s.left + a1, s.bottom)),
-            WallSide.left => (Offset(s.left, s.top + a0), Offset(s.left, s.top + a1)),
-            _ => (Offset(s.right, s.top + a0), Offset(s.right, s.top + a1)),
-          };
+          final rc = room.rect!;
+          final (ax, ay, bx, by) = openingSegmentPx(rc, sh, o, mpp);
+          Offset sc(double x, double y) =>
+              Offset(s.left + (x - rc.left) * scale, s.top + (y - rc.top) * scale);
+          final p0 = sc(ax, ay), p1 = sc(bx, by);
           canvas.drawLine(
               p0,
               p1,
@@ -445,6 +488,28 @@ class _RoomsPainter extends CustomPainter {
           '${fmtNum(d.width * mpp)} × ${fmtNum(d.height * mpp)} m\n'
           '${fmtNum(d.areaM2(mpp), 1)} m²',
           c);
+    }
+    // Cantos tocados no modo "cantos": linha ligando e a medida de cada lado.
+    if (draft.isNotEmpty) {
+      const c = Color(0xFFE8743B);
+      final pts = [for (final q in draft) origin + q * scale];
+      if (pts.length >= 3) {
+        canvas.drawPath(Path()..addPolygon(pts, true),
+            Paint()..color = c.withValues(alpha: 0.18));
+      }
+      final line = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5 * k
+        ..color = c;
+      for (var i = 1; i < pts.length; i++) {
+        canvas.drawLine(pts[i - 1], pts[i], line);
+        final len = (draft[i] - draft[i - 1]).distance * mpp;
+        _label(canvas, (pts[i - 1] + pts[i]) / 2, '${fmtNum(len)} m', c);
+      }
+      for (var i = 0; i < pts.length; i++) {
+        canvas.drawCircle(pts[i], 9 * k, Paint()..color = Colors.white);
+        canvas.drawCircle(pts[i], 6.5 * k, Paint()..color = i == 0 ? kDoubtYellow : c);
+      }
     }
   }
 

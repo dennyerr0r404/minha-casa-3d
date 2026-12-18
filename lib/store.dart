@@ -270,6 +270,17 @@ class AppStore extends ChangeNotifier {
     return t;
   }
 
+  TrashItem deleteLeisure(LeisureArea a) {
+    final p = current;
+    final t = _toTrash(TrashKind.lazer, a.id, a.name, {
+      'item': a.toJson(),
+      'index': p.leisure.indexWhere((x) => x.id == a.id),
+    });
+    p.leisure.removeWhere((x) => x.id == a.id);
+    changed();
+    return t;
+  }
+
   /// Manda o projeto para a lixeira. Se era o único, cria um vazio.
   TrashItem deleteProject(Project p) {
     final t = _toTrash(TrashKind.projeto, p.id, p.name,
