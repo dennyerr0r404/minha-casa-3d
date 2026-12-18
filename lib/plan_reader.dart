@@ -306,6 +306,7 @@ const _roomWords = <String, String>{
   'lavabo': 'Lavabo',
   'cozinha': 'Cozinha',
   'copa': 'Copa',
+  'salao': 'Salão',
   'sala': 'Sala',
   'estar': 'Estar',
   'jantar': 'Jantar',
@@ -339,7 +340,20 @@ String? matchRoomName(String text) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
   if (n.isEmpty || n.length > 40) return null;
-  return _matchRoom(n) ?? _matchRoom(_fixTypo(n));
+  final hit = _matchRoom(n) ?? _matchRoom(_fixTypo(n));
+  if (hit != null) return hit;
+  // Letras espaçadas no desenho ("S UITE", "C O Z I N H A"): junta as
+  // letras e tenta de novo, mantendo o número separado.
+  // Só quando há letra solta: "SANITÁRIO ADAPTÁVEL PCD" (título) não é.
+  final words = n.split(' ').where((t) => !RegExp(r'^\d+$').hasMatch(t));
+  if (!words.any((t) => t.length == 1)) return null;
+  final glued = n
+      .replaceAll(' ', '')
+      .replaceAllMapped(RegExp(r'([a-z])(\d)'), (m) => '${m[1]} ${m[2]}');
+  if (glued == n || glued.replaceAll(RegExp(r' \d+$'), '').length > 14) {
+    return null;
+  }
+  return _matchRoom(glued) ?? _matchRoom(_fixTypo(glued));
 }
 
 /// Corrige um erro de uma letra no começo da linha ("quartq 3" ->
@@ -426,17 +440,25 @@ String? _matchRoom(String n) {
   return null;
 }
 
+// Sem espaços: o OCR às vezes junta tudo ("AREADACASA=106.41m2").
 final _totalRe = RegExp(
-    r'(area\s+(de\s+)?(construida|construcao|total|util)|total\s+construido|area\s+a\s+construir)');
+    r'(area(de)?(construida|construcao|total|util)|totalconstruido|areaaconstruir|area(da|de)?(casa|residencia|edificacao|coberta))');
 
-/// Prioridade da área do quadro: a construída vale mais que a útil.
-int statedTotalPriority(String text) =>
-    RegExp(r'\butil\b').hasMatch(normalize(text)) ? 1 : 2;
+String _squash(String text) => normalize(text).replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Prioridade da área do quadro: a construída (ou "da casa") vale mais que
+/// a total (que pode somar a área externa), e esta mais que a útil.
+int statedTotalPriority(String text) {
+  final c = _squash(text);
+  if (RegExp(r'area(de)?util').hasMatch(c)) return 1;
+  if (RegExp(r'area(de)?total').hasMatch(c)) return 2;
+  return 3;
+}
 
 /// Lê a área construída/total de um quadro de áreas, se a linha tiver.
 double? parseStatedTotal(String text) {
   final n = normalize(text);
-  if (!_totalRe.hasMatch(n)) return null;
+  if (!_totalRe.hasMatch(_squash(text))) return null;
   return parseArea(text) ??
       (() {
         final m = RegExp(r'(\d{1,4}[.,]\d{1,2})').firstMatch(n);
@@ -453,6 +475,9 @@ List<FoundRoom> findRooms(List<OcrLine> lines) {
   final rooms = <FoundRoom>[];
   final roomLine = <int>[];
   for (var i = 0; i < lines.length; i++) {
+    // "ÁREA EXTERNA = 43,50 m²" é linha do quadro de áreas, não etiqueta
+    // de cômodo.
+    if (lines[i].text.contains('=')) continue;
     final name = matchRoomName(lines[i].text);
     if (name == null) continue;
     final l = lines[i];
@@ -807,6 +832,9 @@ _Cota? _measureCota(GrayImage g, OcrLine l, double value, double s) {
     final a = walk(-1), b = walk(1);
     final len = (b - a).toDouble();
     if (len < textLen * 0.8 || len < letter * 3) continue;
+    // O número fica no meio da sua linha de cota. Longe do meio, o traço é
+    // outra coisa (parede, cota vizinha) que só passa perto do texto.
+    if ((uMid - (a + b) / 2).abs() > len * 0.3 + letter) continue;
     // Um traço grosso (parede preenchida) não é linha de cota.
     var thick = 0;
     for (var k = 0; k < 5; k++) {
@@ -846,6 +874,22 @@ FoundScale? findScale(List<OcrLine> lines, GrayImage g,
     if (c != null) cotas.add(c);
   }
   if (cotas.isEmpty) return null;
+
+  // Duas cotas medidas no mesmo traço contam uma vez só: o traço é uma
+  // parede comprida (dois "3,60" lado a lado), não duas cotas que batem.
+  final distinct = <_Cota>[];
+  for (final c in cotas) {
+    final tol = math.max(4.0, c.lengthPx * 0.05);
+    final same = distinct.any((o) =>
+        (o.ax - c.ax).abs() <= tol &&
+        (o.ay - c.ay).abs() <= tol &&
+        (o.bx - c.bx).abs() <= tol &&
+        (o.by - c.by).abs() <= tol);
+    if (!same) distinct.add(c);
+  }
+  cotas
+    ..clear()
+    ..addAll(distinct);
 
   // A escala em que mais cotas concordam (até 4% de diferença).
   _Cota? best;
@@ -915,13 +959,51 @@ PlanReading readPlan(List<OcrLine> lines,
       if (dy <= reach && dx <= math.max(l.width, o.width)) skip.add(o);
     }
   }
-  final scale = gray == null
-      ? null
-      : findScale(lines, gray, imageScale: imageScale, skip: skip);
-  // Sem cotas confiáveis: tenta pelas áreas escritas dos cômodos.
-  final byAreas = gray != null && (scale == null || !scale.confident)
-      ? scaleByAreas(gray, lines, rooms, imageScale: imageScale)
-      : null;
+  FoundScale? scale;
+  AreaScale? byAreas;
+  if (gray != null) {
+    // Cada etapa protegida: um erro numa delas não perde as outras.
+    try {
+      scale = findScale(lines, gray, imageScale: imageScale, skip: skip);
+    } catch (_) {
+      scale = null;
+    }
+    // Sem cotas confiáveis: tenta pelas áreas escritas dos cômodos.
+    if (scale == null || !scale.confident) {
+      try {
+        byAreas = scaleByAreas(gray, lines, rooms, imageScale: imageScale);
+      } catch (_) {
+        byAreas = null;
+      }
+    }
+    // Sem áreas: pelas medidas escritas dentro dos cômodos. Também confere
+    // uma escala de cotas fraca (poucas concordando): em planta sem linha
+    // de cota, um traço de parede pode passar por cota.
+    final noAreas = rooms.where((r) => r.usable).length * 2 < rooms.length;
+    if (byAreas == null &&
+        (scale == null || scale.agreeing < 4 || noAreas)) {
+      AreaScale? dims;
+      try {
+        dims = scaleByDims(gray, lines, rooms,
+            imageScale: imageScale, skip: skip);
+      } catch (_) {
+        dims = null;
+      }
+      if (dims != null) {
+        final s = scale;
+        if (s == null || !s.confident) {
+          byAreas = dims;
+        } else if ((dims.metersPerPixel - s.metersPerPixel).abs() /
+                    s.metersPerPixel >
+                0.08 &&
+            (dims.agreeing >= s.agreeing ||
+                (noAreas && s.agreeing < dims.agreeing * 2))) {
+          byAreas = dims;
+          scale = null;
+        }
+      }
+    }
+  }
   return PlanReading(
       rooms: rooms,
       scale: scale,
@@ -1037,6 +1119,8 @@ List<PxRect?> findRoomRects(
     final x1 = math.min(w - 1, (l.right * imageScale + pad).ceil());
     final y0 = math.max(0, (l.top * imageScale - pad).floor());
     final y1 = math.min(h - 1, (l.bottom * imageScale + pad).ceil());
+    // Caixa fora da imagem (o ML Kit às vezes devolve assim): nada a apagar.
+    if (x0 > x1 || y0 > y1) continue;
     for (var y = y0; y <= y1; y++) {
       ink.fillRange(y * w + x0, y * w + x1 + 1, 0);
     }
@@ -1510,7 +1594,12 @@ class AreaScale {
     required this.agreeing,
     required this.example,
     required this.exampleName,
+    this.fromDims = false,
   });
+
+  /// Escala tirada das medidas escritas dentro dos cômodos ("3,60" na
+  /// parede de cima, "4,00" na do lado), não das áreas.
+  final bool fromDims;
 
   /// Metros por pixel da imagem original.
   final double metersPerPixel;
@@ -1613,4 +1702,142 @@ AreaScale? scaleByAreas(
   if (best.length < minRooms) return (null, best.length);
   best.sort();
   return (best[best.length ~/ 2], best.length);
+}
+
+// ---------------------------------------------------------------------------
+// Escala pelas medidas escritas dentro dos cômodos
+// ---------------------------------------------------------------------------
+
+/// Plantas simples (de revista, de prefeitura) não desenham linha de cota:
+/// escrevem a largura do cômodo junto da parede de cima ("3.60") e o
+/// comprimento, em pé, junto da parede do lado ("4.00"). Esta busca testa
+/// escalas de 1,5 mm a 8 cm por pixel e fica com aquela em que as medidas
+/// de pelo menos 3 cômodos batem com o tamanho deles no desenho (de parede
+/// a parede): número deitado = largura, número em pé = comprimento.
+///
+/// Os cômodos em que as duas medidas batem ganham esses lados (e a área).
+AreaScale? scaleByDims(
+    GrayImage g, List<OcrLine> lines, List<FoundRoom> rooms,
+    {double imageScale = 1, Set<OcrLine> skip = const {}}) {
+  if (rooms.length < 3) return null;
+  final nums = <(OcrLine, double)>[];
+  for (final l in lines) {
+    if (skip.contains(l) || l.text.contains('=')) continue;
+    if (matchRoomName(l.text) != null) continue;
+    final v = parseMeasure(l.text);
+    if (v == null || v < 0.5 || v > 30) continue;
+    nums.add((l, v));
+  }
+  if (nums.length < 3) return null;
+  final seeds = [for (final r in rooms) (r.cx, r.cy)];
+
+  // Medidas que cabem no contorno de cada cômodo: (cômodo, escala, número,
+  // é comprimento?).
+  List<(int, double, double, bool)> estimates(List<PxRect?> raw) {
+    final out = <(int, double, double, bool)>[];
+    for (var i = 0; i < raw.length; i++) {
+      final r = raw[i];
+      if (r == null || r.width <= 0 || r.height <= 0) continue;
+      final m = math.min(r.width, r.height) * 0.12;
+      for (final (l, v) in nums) {
+        if (l.cx < r.left - m ||
+            l.cx > r.right + m ||
+            l.cy < r.top - m ||
+            l.cy > r.bottom + m) {
+          continue;
+        }
+        final px = l.vertical ? r.height : r.width;
+        out.add((i, v / px, v, l.vertical));
+      }
+    }
+    return out;
+  }
+
+  // A escala em que mais cômodos concordam (até 4%): mediana e quantos.
+  (double?, int) agree(List<(int, double, double, bool)> est) {
+    var bestRooms = <int, double>{};
+    for (final (_, e, _, _) in est) {
+      final per = <int, double>{};
+      for (final (i, o, _, _) in est) {
+        if ((o - e).abs() / e > 0.04) continue;
+        final prev = per[i];
+        if (prev == null || (o - e).abs() < (prev - e).abs()) per[i] = o;
+      }
+      if (per.length > bestRooms.length) bestRooms = per;
+    }
+    if (bestRooms.length < 3) return (null, bestRooms.length);
+    final v = bestRooms.values.toList()..sort();
+    return (v[v.length ~/ 2], bestRooms.length);
+  }
+
+  (double?, int, List<PxRect?>) tryAt(GrayImage img, double sc, double mpp) {
+    final raw = List<PxRect?>.filled(seeds.length, null);
+    findRoomRects(img, lines, seeds,
+        metersPerPixel: mpp,
+        imageScale: sc,
+        wallToWall: raw,
+        wallToWallOnly: true);
+    final (e, n) = agree(estimates(raw));
+    return (e, n, raw);
+  }
+
+  final small = g.width > 1400 ? g.half() : g;
+  final sc = identical(small, g) ? imageScale : imageScale / 2;
+  double? best;
+  var bestCount = 0;
+  for (var mpp = 0.0015; mpp <= 0.08; mpp *= 1.3) {
+    final (est, count, _) = tryAt(small, sc, mpp);
+    if (est == null) continue;
+    if ((est - mpp).abs() / mpp > 0.2) continue; // não se sustenta
+    if (count > bestCount) {
+      best = est;
+      bestCount = count;
+    }
+  }
+  if (best == null) return null;
+  // Confere na imagem inteira, com a escala achada.
+  final (fine, count, raw) = tryAt(g, imageScale, best);
+  if (fine == null || count < 3) return null;
+  if ((fine - best).abs() / best > 0.06) return null;
+
+  // Lados dos cômodos: as medidas escritas que batem com o desenho.
+  PxRect? ex;
+  var exName = '';
+  for (var i = 0; i < rooms.length; i++) {
+    final r = raw[i];
+    if (r == null) continue;
+    double? w, l;
+    for (final (l0, v) in nums) {
+      final m = math.min(r.width, r.height) * 0.12;
+      if (l0.cx < r.left - m ||
+          l0.cx > r.right + m ||
+          l0.cy < r.top - m ||
+          l0.cy > r.bottom + m) {
+        continue;
+      }
+      final px = (l0.vertical ? r.height : r.width) * fine;
+      if ((v - px).abs() / px > 0.06) continue;
+      if (l0.vertical) {
+        l ??= v;
+      } else {
+        w ??= v;
+      }
+    }
+    final room = rooms[i];
+    if (w != null && ex == null || (w != null && r.width > ex!.width)) {
+      ex = r;
+      exName = room.name;
+    }
+    if (w != null && l != null && !room.hasSides && room.statedArea == null) {
+      room.width = w;
+      room.length = l;
+    }
+  }
+  if (ex == null) return null;
+  return AreaScale(
+      metersPerPixel: fine,
+      agreeing: count,
+      example: ex,
+      exampleName: exName,
+      fromDims: true);
 }

@@ -80,3 +80,30 @@ roda fora da tela (outro *isolate*), com a tela respondendo.
 | Na foto, "5,47 m²" lido como "5.47m" virava cota | Texto junto do nome nunca é cota |
 | Na foto, luz desigual escondia linhas finas | Limiar local |
 | Foto sem cotas confiáveis | Escala pelas áreas escritas dos cômodos |
+
+
+## Segundo teste: planta simples enviada pelo usuário (18/12/2026, versão 0.4.1)
+
+Planta de casa de 3 quartos (Quarto, Suíte, Quarto, 2 banhos, Cozinha, Salão, A.S., Varanda e Abrigo), imagem de 720 × 1024 pixels. Não tem linha de cota com tracinhos nem área escrita dentro dos cômodos: só a largura e o comprimento escritos junto das paredes, e um quadro "ÁREA DA CASA = 106,41 m²".
+
+**O que deu errado na 0.4.0**
+1. No celular a leitura parava inteira: uma caixa de texto fora da imagem quebrava a busca das paredes (corrigido; achado com 300 leituras de texto embaralhado).
+2. A escala saía errada: a parede de cima foi tomada por linha de cota do "3.60" (e o segundo "3.60" contou como confirmação).
+3. "SALÃO" e "S UITE" não eram reconhecidos; "ÁREA DA CASA" não era lida como área construída.
+
+**Resultado na 0.4.1** (escala pelas medidas dos cômodos, 5 concordando)
+
+| Cômodo | Lido | Escrito na planta |
+|---|---|---|
+| Quarto | 3,60 × 4,00 | 3,60 × 4,00 |
+| Suíte | 3,60 × 3,85 | 3,60 × 4,00 |
+| Quarto | 2,45 × 3,95 | 2,50 × 4,00 |
+| Banho (de baixo) | 3,25 × 1,33 | 3,30 × 1,30 |
+| Cozinha | 3,25 × 3,25 | 3,30 × 3,20 |
+| Salão | 7,36 × 5,42 | 7,30 × 5,50 (em L) |
+| Banho (de cima) | 3,60 × 1,98 | 3,30 × 1,80 |
+| A.S., Varanda, Abrigo | sem contorno | áreas abertas, sem paredes: desenhar na conferência |
+
+Também testado com o texto como o ML Kit costuma devolver (acentos, "S UITE" separado, sem os números em pé): mesma escala.
+
+**Limites**: áreas externas sem paredes (piso quadriculado) não ganham contorno sozinhas; cômodo em L vira o retângulo de fora; o banheiro de cima saiu 0,30 m mais largo (o contorno passou pela divisória do box).

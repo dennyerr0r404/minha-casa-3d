@@ -4,6 +4,21 @@ O número da versão segue `maior.menor.correção`. O número depois do `+` no
 `pubspec.yaml` (por exemplo `0.3.0+4`) é o código de versão do Android, que
 sobe a cada APK publicado.
 
+## 0.4.1 (18/12/2026)
+
+### Corrigido
+- **Importar planta travava em "Não deu para ler a planta sozinho"**: uma caixa de texto que o leitor do celular devolve passando da borda da imagem quebrava a busca das paredes (erro de faixa). Agora a caixa é ignorada, e cada etapa da leitura é protegida: um erro numa delas não perde as outras.
+- **Escala errada em planta sem linha de cota**: o app tomava uma parede comprida por linha de cota (dois "3.60" lado a lado contavam como duas cotas que batem). Agora o número tem que ficar no meio da sua linha, e duas cotas medidas no mesmo traço contam uma vez só.
+
+### Novo
+- **Planta simples, sem área escrita** (de revista, de prefeitura): o app lê a largura escrita junto da parede de cima ("3.60") e o comprimento escrito em pé junto da parede do lado ("4.00") e acha a escala pelos cômodos em que essas medidas batem com o desenho (pelo menos 3). Esses cômodos ganham os lados e a área escritos.
+- Nomes novos ou escritos de outro jeito: **Salão**, letras espaçadas ("S UITE", "C O Z I N H A").
+- Quadro de áreas: "ÁREA DA CASA" vale como área construída (antes da "ÁREA TOTAL", que soma a área externa); linhas com "=" do quadro ("ÁREA EXTERNA = 43,50 m²") não viram cômodo.
+
+### Testado
+- Planta de casa de 3 quartos enviada pelo usuário (imagem de 720 × 1024 pixels, sem cotas desenhadas nem áreas nos cômodos): escala certa (5 cômodos concordando), Quarto 3,60 × 4,00, Quarto 2,45 × 3,95 (escrito 2,50 × 4,00), Cozinha 3,25 × 3,25 (3,30 × 3,20), Salão 7,36 × 5,42 (7,30 × 5,50), área da casa 106,41 m².
+- 300 leituras com o texto embaralhado de propósito (linhas perdidas, caixas fora da imagem, palavras juntas, letras minúsculas): nenhum erro.
+
 ## 0.4.0 (18/12/2026)
 
 ### Novo

@@ -131,9 +131,13 @@ class _ImportPlanScreenState extends State<ImportPlanScreen> {
       showMessage(context,
           'Não deu para ler a planta sozinho. Marque uma medida conhecida.');
     } else if (_areaScaleUsed) {
-      showMessage(context,
-          'Sem cotas legíveis: escala calculada pelas áreas de '
-          '${r.areaScale!.agreeing} cômodos. Confira a linha laranja.');
+      showMessage(
+          context,
+          r.areaScale!.fromDims
+              ? 'Escala calculada pelas medidas escritas de '
+                  '${r.areaScale!.agreeing} cômodos. Confira a linha laranja.'
+              : 'Sem cotas legíveis: escala calculada pelas áreas de '
+                  '${r.areaScale!.agreeing} cômodos. Confira a linha laranja.');
     } else if (r.scale != null && !r.scale!.confident) {
       showMessage(context,
           'Achei só uma cota para a escala, sem outra para confirmar. Toque '

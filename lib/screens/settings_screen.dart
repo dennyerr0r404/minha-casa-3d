@@ -9,7 +9,7 @@ import '../ui.dart';
 import '../widgets/logo.dart';
 import 'guide_screen.dart';
 
-const kAppVersion = '0.4.0';
+const kAppVersion = '0.4.1';
 
 /// Ajustes e dados: lixeira, pontos de restauração, excluir projeto,
 /// apagar tudo e o guia.

@@ -22,8 +22,14 @@ Future<PlanReading> readPlanFile(
   if (lines.isEmpty) {
     return const PlanReading(rooms: [], scale: null, measures: []);
   }
-  final job = await _grayJob(file, imageWidth, imageHeight, lines);
-  return compute(_analyze, job);
+  try {
+    final job = await _grayJob(file, imageWidth, imageHeight, lines);
+    return await compute(_analyze, job);
+  } catch (_) {
+    // Sem a imagem (erro ao abrir ou medir): fica ao menos com os nomes e
+    // as medidas escritas; a escala o usuário marca.
+    return readPlan(lines);
+  }
 }
 
 /// Texto da imagem, linha por linha, com a caixa de cada linha.
